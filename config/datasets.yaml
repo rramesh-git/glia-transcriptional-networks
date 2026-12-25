@@ -217,21 +217,23 @@ contrasts:
 # Conservation analysis (the cross-species showcase)
 # ---------------------------------------------------------------------------
 conservation:
-  method: reciprocal liftOver overlap
+  method: liftOver containment overlap
   parameters:
     lift_min_match: 0.1
-    min_overlap_fraction: 0.5
-    background: all liftable peaks, both directions
-    significance: hypergeometric overlap test
+    min_overlap_fraction: 0.5     # fraction of a lifted rat interval that must fall inside one human peak
+    background: human peak genomic coverage (hg38)
+    significance: one-sided binomial test
   pairs:
     - id: schwann
       label: Schwann-cell binding, rat vs human
       rat: rat_sc
+      rat_condition: sham
       human: human_tn
       marks: [H3K27ac, H3K27me3, H3K4me3]
     - id: oligodendrocyte
       label: Oligodendrocyte binding, rat vs human
       rat: rat_ol
+      rat_condition: mOL
       human: human_ol
       marks: [H3K27ac]
 

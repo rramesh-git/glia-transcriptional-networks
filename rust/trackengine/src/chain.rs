@@ -165,9 +165,19 @@ fn map_through_chain(c: &Chain, iv: &Interval) -> Option<(Vec<Interval>, u64)> {
                 (c.q_size - qe, c.q_size - qs)
             };
             mapped += e - s;
-            match pieces.last_mut() {
-                Some(last) if gs <= last.1 => last.1 = last.1.max(ge),
-                _ => pieces.push((gs, ge)),
+            if c.q_strand_plus {
+                match pieces.last_mut() {
+                    Some(last) if gs <= last.1 => last.1 = last.1.max(ge),
+                    _ => pieces.push((gs, ge)),
+                }
+            } else {
+                // minus strand: pieces arrive in descending genomic order;
+                // merge only exact genomic adjacency (dq == 0), never across
+                // the unmapped gap that a nonzero dq implies
+                match pieces.last_mut() {
+                    Some(last) if ge >= last.0 && gs <= last.0 => last.0 = last.0.min(gs),
+                    _ => pieces.push((gs, ge)),
+                }
             }
         }
         t_pos = t_pos.saturating_add(b.size + b.dt);
@@ -221,12 +231,17 @@ mod tests {
     fn minus_strand_conversion() {
         let mut c = two_block_chain();
         c.q_strand_plus = false;
-        c.t_end = 60; // single block covers t[0,50)
+        c.blocks.push(ChainBlock { size: 30, dt: 5, dq: 20 });
+        c.t_end = 90; // block1 t[0,50), gap, block2 t[60,90)
         let lifter = Liftover::new(vec![c]);
         let out = lifter.lift(&Interval::new("chr1", 20, 80), 0.4).unwrap();
-        // t[20,50) -> q strand [20,50) -> genomic q_size-[50,20) = [950,980)
+        // mapped: t[20,50)=30bp + t[60,80)=20bp = 50 of 60
+        // block1 q strand [20,50) -> genomic [950,980)
+        // block2 q strand [70,90) -> genomic [910,930); gap [930,950) stays unmapped
+        assert_eq!(out.pieces.len(), 2);
         assert_eq!(out.pieces[0], Interval::new("chr2", 950, 980));
-        assert_eq!(out.mapped_bp, 30);
+        assert_eq!(out.pieces[1], Interval::new("chr2", 910, 930));
+        assert_eq!(out.mapped_bp, 50);
     }
 
     #[test]

@@ -101,6 +101,26 @@ def stage_liftover():
     )
 
 
+def stage_regions():
+    sh([PY, "scripts/prepare_regions.py"])
+
+
+def stage_quantify():
+    sh([PY, "scripts/quantify.py"])
+
+
+def stage_conservation():
+    sh([PY, "scripts/conservation.py"])
+
+
+def stage_contrasts():
+    sh([PY, "scripts/contrasts.py"])
+
+
+def stage_build_db():
+    sh([PY, "scripts/build_db.py"])
+
+
 def stage_verify():
     mt = json.load(open(ROOT / "derived" / "manifest_tracks.json"))
     lr = json.load(open(ROOT / "derived" / "liftover_report.json"))
@@ -128,16 +148,24 @@ def stage_verify():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", default="all",
-                    choices=["all", "resolve", "download", "standardize", "liftover", "verify"])
+                    choices=["all", "resolve", "download", "standardize", "liftover",
+                             "regions", "quantify", "conservation", "contrasts",
+                             "build_db", "verify"])
     args = ap.parse_args()
     stages = {
         "resolve": stage_resolve,
         "download": stage_download,
         "standardize": stage_standardize,
         "liftover": stage_liftover,
+        "regions": stage_regions,
+        "quantify": stage_quantify,
+        "conservation": stage_conservation,
+        "contrasts": stage_contrasts,
+        "build_db": stage_build_db,
         "verify": stage_verify,
     }
-    order = ["resolve", "download", "standardize", "liftover", "verify"]
+    order = ["resolve", "download", "standardize", "liftover", "regions",
+             "quantify", "conservation", "contrasts", "build_db", "verify"]
     for name in (order if args.stage == "all" else [args.stage]):
         stages[name]()
 

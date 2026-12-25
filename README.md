@@ -5,8 +5,9 @@ myelinating glia: Schwann cells and oligodendrocytes, rat and human, for the
 marks H3K27me3, H3K27ac, and H3K4me3.
 
 The showcase feature is conservation: called peaks are lifted between rat and
-human with reciprocal liftOver, and conserved binding regions are reported per
-mark and cell type with overlap statistics against a liftable-peak background.
+human with liftOver, and conserved binding regions (lifted intervals mostly
+contained within a human peak) are reported per mark and cell type with a
+binomial enrichment test against human peak genomic coverage.
 
 ## Views
 
@@ -59,8 +60,8 @@ Honest caveats, surfaced in the QC panel:
 2. Standardize: unify rat tracks onto rn6, parse peak formats into one BED
    schema, normalize signal tracks.
 3. Quantify (Rust): per-gene signal matrices, locus windows, peak annotation.
-4. Analyze: contrasts (negative binomial, BH-FDR), reciprocal-liftOver
-   conservation with hypergeometric overlap tests.
+4. Analyze: contrasts (exact binomial count test, BH-FDR), liftOver
+   containment conservation with binomial enrichment tests.
 5. Store: SQLite, the single analysis database.
 6. Serve: Rust axum API on Fly.io; static assets to GitHub Pages.
 
