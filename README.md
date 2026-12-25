@@ -87,7 +87,7 @@ Deployment of the API uses flyctl; the front end is a plain git push.
 
 - [x] Data availability verified against primary sources
 - [x] Repository scaffold and configuration
-- [ ] Ingestion pipeline (GEO, ENCODE, chains, annotation)
+- [x] Ingestion pipeline (GEO, ENCODE, chains, annotation; 24 peak tracks, 12 rat tracks lifted to rn6 at 99%)
 - [ ] Rust track engine and quantification
 - [ ] Contrasts and conservation analysis
 - [ ] API server

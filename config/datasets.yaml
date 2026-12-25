@@ -114,7 +114,7 @@ datasets:
     id: rat_ol
     label: Rat cortical oligodendrocyte lineage (cultured OPC, iOL, mOL)
     organism: rat
-    source_build: rn5        # verified at ingest; falls back to rn4 via liftover validation
+    source_build: mixed      # GSE42454 peaks are rn4 (probe-confirmed), GSE232956 wig is rn5; the liftover stage probes both chains per track
     provenance:
       geo: [GSE42454, GSE232956]
       labs: [Emery lab (Yu et al. 2013), 2024 epigenetic rejuvenation study]

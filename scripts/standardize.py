@@ -61,8 +61,81 @@ def parse_bed(path):
 
 
 def parse_homer(path):
-    """HOMER findPeaks text: '#' comment lines, one header line, then rows
-    whose first column is chr-start-end."""
+    """HOMER findPeaks text. The column header line itself starts with '#'
+    (e.g. '#PeakID\\tchr\\tstart\\tend\\tstrand\\t...'), so columns are mapped
+    from that header; older compound 'chr-start-end' first columns are kept
+    as a fallback."""
+    recs = _parse_homer_columns(path)
+    if recs:
+        return recs, "homer_txt"
+    recs = _parse_homer_compound(path)
+    return recs, "homer_compound"
+
+
+def _parse_homer_columns(path):
+    recs = []
+    colmap = None
+    with open_text(path) as f:
+        for line in f:
+            t = line.rstrip("\n")
+            if not t:
+                continue
+            if t.startswith("#"):
+                body = t[1:]
+                fields = [h.strip().lower() for h in body.split("\t")]
+                if fields and (fields[0].startswith("peakid") or ("chr" in fields and "start" in fields)):
+                    colmap = {}
+                    for i, h in enumerate(fields):
+                        if h == "chr":
+                            colmap["chr"] = i
+                        elif h == "start":
+                            colmap["start"] = i
+                        elif h == "end":
+                            colmap["end"] = i
+                        elif h == "strand":
+                            colmap["strand"] = i
+                        elif h == "peakid":
+                            colmap["name"] = i
+                        elif h == "findpeaks score":
+                            colmap["score"] = i
+                        elif h == "fold change vs control":
+                            colmap.setdefault("score2", i)
+                        elif h == "normalized tag count":
+                            colmap.setdefault("tags", i)
+                continue
+            if colmap is None or "chr" not in colmap:
+                continue
+            cols = t.split("\t")
+            try:
+                chrom = cols[colmap["chr"]]
+                start = int(cols[colmap["start"]])
+                end = int(cols[colmap["end"]])
+            except (KeyError, IndexError, ValueError):
+                continue
+            if end <= start:
+                continue
+            name = ""
+            if colmap.get("name") is not None and colmap["name"] < len(cols):
+                name = cols[colmap["name"]]
+            strand = "."
+            if colmap.get("strand") is not None and colmap["strand"] < len(cols):
+                strand = cols[colmap["strand"]] or "."
+            if strand not in ("+", "-"):
+                strand = "."
+            score = 0.0
+            for key in ("score", "score2", "tags"):
+                idx = colmap.get(key)
+                if idx is not None and idx < len(cols):
+                    try:
+                        score = float(cols[idx])
+                        break
+                    except ValueError:
+                        pass
+            recs.append((norm_chrom(chrom), start, end, name, score, strand))
+    return recs
+
+
+def _parse_homer_compound(path):
     recs = []
     fold_idx = None
     header_seen = False
@@ -95,7 +168,7 @@ def parse_homer(path):
                 except ValueError:
                     pass
             recs.append((chrom, start, end, "", score, "."))
-    return recs, "homer_txt"
+    return recs
 
 
 def parse_peaks(path):
