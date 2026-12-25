@@ -85,11 +85,11 @@ datasets:
       H3K27ac:
         - condition: sham
           series: GSE63103
-          peaks_glob: "*ShamDB_peaks.bed.gz"
+          peaks_glob: "*peaks_Sham*.bed.gz"
           signal_glob: "*Sham*.bedGraph.gz"
         - condition: injury
           series: GSE63103
-          peaks_glob: "*InjuryDB_peaks.bed.gz"
+          peaks_glob: "*peaks_Injury*.bed.gz"
           signal_glob: "*Injury*.bedGraph.gz"
         - condition: sham_secondary
           series: GSE64971
@@ -256,6 +256,6 @@ app:
 # Build
 # ---------------------------------------------------------------------------
 build:
-  rust: one crate, two binaries (track-cli for the pipeline, track-server for the API)
-  python: [snakemake, pyBigWig, numpy, scipy, pandas]
-  environment: windows-native python; WSL2 fallback for snakemake if needed
+  rust: one crate, two binaries (track-cli for the pipeline, track-server for the API); bigWig reading via the bigtools crate
+  python: [snakemake, pyyaml, numpy, scipy, pandas, statsmodels, openpyxl]
+  environment: windows-native python 3.12 venv; WSL2 fallback for snakemake if needed

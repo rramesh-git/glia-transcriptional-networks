@@ -1,0 +1,17 @@
+[package]
+name = "track-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pipeline CLI for the Histone Modification Explorer track engine"
+
+[[bin]]
+name = "track-cli"
+path = "src/main.rs"
+
+[dependencies]
+trackengine = { path = "../trackengine" }
+anyhow = "1"
+# color feature disabled: it pulls windows-sys, whose import-lib generation
+# needs dlltool on the windows-gnu host; the CLI needs no terminal color.
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }

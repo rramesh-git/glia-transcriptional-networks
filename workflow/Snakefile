@@ -1,0 +1,49 @@
+# Snakemake DAG for the ingestion pipeline.
+# On Windows use the equivalent native driver instead:
+#   python scripts/run_pipeline.py --stage all
+# Under WSL2/Linux this DAG runs the same scripts and the Rust CLI.
+
+MANIFEST = "derived/manifest.json"
+TRACKS = "derived/manifest_tracks.json"
+LIFTREPORT = "derived/liftover_report.json"
+
+rule all:
+    input:
+        LIFTREPORT
+
+rule resolve:
+    output:
+        MANIFEST
+    shell:
+        "python scripts/resolve_sources.py --out {output}"
+
+rule download:
+    input:
+        MANIFEST
+    output:
+        "derived/.download_done"
+    shell:
+        "python scripts/download.py --manifest {input} && touch {output}"
+
+rule standardize:
+    input:
+        "derived/.download_done"
+    output:
+        TRACKS
+    shell:
+        "python scripts/standardize.py --manifest {input[0]} --out {output}"
+
+rule build_cli:
+    output:
+        "rust/target/release/track-cli"
+    shell:
+        "cd rust && cargo build --release -p track-cli"
+
+rule liftover:
+    input:
+        tracks=TRACKS,
+        cli="rust/target/release/track-cli",
+    output:
+        LIFTREPORT
+    shell:
+        "python scripts/run_pipeline.py --stage liftover"
