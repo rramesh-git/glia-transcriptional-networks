@@ -89,8 +89,9 @@ Deployment of the API uses flyctl; the front end is a plain git push.
 - [x] Data availability verified against primary sources
 - [x] Repository scaffold and configuration
 - [x] Ingestion pipeline (GEO, ENCODE, chains, annotation; 24 peak tracks, 12 rat tracks lifted to rn6 at 99%)
-- [ ] Rust track engine and quantification
-- [ ] Contrasts and conservation analysis
+- [x] Rust track engine (liftover, quantification, overlap; 10 unit tests; bigWig via bigtools pending)
+- [x] Contrasts and conservation analysis (835k conserved pieces; injury response and differentiation contrasts)
+- [x] SQLite database (1.4M peaks, 122k regions, quant matrix, conservation, contrasts)
 - [ ] API server
 - [ ] Front end
 - [ ] Deploy (Fly.io, GitHub Pages) and flip the site badge

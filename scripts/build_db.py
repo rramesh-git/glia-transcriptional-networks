@@ -83,13 +83,13 @@ def load_genes_regions(db):
             continue
         with open(gt, encoding="utf-8") as f:
             db.executemany(
-                "INSERT INTO genes VALUES (?,?,?,?,?,?)",
+                "INSERT INTO genes VALUES (?,?,?,?,?,?,?)",
                 [(org, r[0], r[1], r[2], int(r[3]), int(r[4]), r[5]) for r in csv.reader(f, delimiter="\t") if r[0] != "gene_id"],
             )
         n_genes += sum(1 for _ in open(gt, encoding="utf-8")) - 1
         with open(rt, encoding="utf-8") as f:
             db.executemany(
-                "INSERT INTO regions VALUES (?,?,?,?,?,?,?)",
+                "INSERT INTO regions VALUES (?,?,?,?,?,?,?,?)",
                 [(r[0], org, *[x for x in r[0].split("|")[:2]], r[0].split("|")[2], r[1], int(r[2]), int(r[3]))
                  for r in csv.reader(f, delimiter="\t") if r[0] != "region_id"],
             )

@@ -23,6 +23,7 @@ from common import ROOT, stage_line
 
 LFC_THRESHOLD = 1.0
 Q_THRESHOLD = 0.05
+MIN_COUNT = 10  # pseudo-counts required before a gained/lost call is allowed
 
 
 def bh_qvalues(pvals):
@@ -76,18 +77,20 @@ def contrast_injury(regions, cols, rows, mark):
         tgt = rows[r["region_id"]][itgt]
         c_ref = max(0, round(ref * length))
         c_tgt = max(0, round(tgt * length))
-        lfc = math.log2((tgt + 1e-9) / (ref + 1e-9)) if (tgt + ref) > 0 else 0.0
+        lfc = math.log2((c_tgt + 1) / (c_ref + 1))
         if c_ref + c_tgt > 0:
             p = float(binomtest(c_tgt, c_ref + c_tgt, 0.5).pvalue)
         else:
             p = 1.0
-        results.append({**r, "mean_ref": ref, "mean_tgt": tgt, "lfc": lfc, "p": p})
+        results.append({**r, "mean_ref": ref, "mean_tgt": tgt,
+                        "c_ref": c_ref, "c_tgt": c_tgt, "lfc": lfc, "p": p})
     qs = bh_qvalues([x["p"] for x in results])
     for x, q in zip(results, qs):
         x["q"] = q
-        if x["q"] < Q_THRESHOLD and x["lfc"] >= LFC_THRESHOLD:
+        enough = (x["c_ref"] + x["c_tgt"]) >= MIN_COUNT
+        if x["q"] < Q_THRESHOLD and enough and x["lfc"] >= LFC_THRESHOLD:
             x["call"] = "gained"
-        elif x["q"] < Q_THRESHOLD and x["lfc"] <= -LFC_THRESHOLD:
+        elif x["q"] < Q_THRESHOLD and enough and x["lfc"] <= -LFC_THRESHOLD:
             x["call"] = "lost"
         else:
             x["call"] = "ns"
@@ -165,7 +168,7 @@ def main():
             continue
         out = out_dir / f"rat_sc_injury__{mark}.tsv"
         fields = ["region_id", "gene_id", "gene_name", "type", "mean_ref", "mean_tgt",
-                  "lfc", "p", "q", "call"]
+                  "c_ref", "c_tgt", "lfc", "p", "q", "call"]
         with open(out, "w", encoding="utf-8", newline="") as f:
             w = csv.DictWriter(f, fieldnames=fields, delimiter="\t", extrasaction="ignore")
             w.writeheader()
