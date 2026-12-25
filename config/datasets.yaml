@@ -1,0 +1,261 @@
+# ============================================================================
+# Histone Modification Explorer - master configuration
+# ----------------------------------------------------------------------------
+# Every scope parameter of the project lives in this file: datasets, marks,
+# genome builds, contrasts, conservation analysis, app views. Changing any of
+# them is an edit here, never a rebuild of code.
+#
+# Data availability was verified on 2026-12-25 against:
+#   - ENCODE portal API (all 3,832 released Histone ChIP-seq experiments
+#     scanned; tibial nerve coverage confirmed, 4 donors x 6 marks)
+#   - GEO FTP supplementary listings for every series below
+#   - UCSC liftOver chain directories (rn4/rn5 -> rn6, rn6 <-> hg38)
+# See README.md for the full provenance table.
+# ============================================================================
+
+project:
+  name: histone-modification-explorer
+  tagline: >-
+    Cross-species histone modification landscapes of myelinating glia:
+    Schwann cells and oligodendrocytes, rat and human.
+  version: 0.1.0
+  website: https://raghuramesh.com
+  explorer_path: /explorer/
+  api_origin: https://api.raghuramesh.com   # Fly.io; swappable via DNS, code never changes
+
+marks: [H3K27me3, H3K27ac, H3K4me3]
+
+# ---------------------------------------------------------------------------
+# Genomes, annotation, chains, orthologs
+# ---------------------------------------------------------------------------
+genomes:
+  canonical:
+    rat: rn6
+    human: hg38
+  gene_annotation:
+    rat:
+      source: ensembl
+      build: Rnor_6.0
+      url: https://ftp.ensembl.org/pub/release-98/gtf/rattus_norvegicus/Rattus_norvegicus.Rnor_6.0.98.gtf.gz
+    human:
+      source: ensembl
+      build: GRCh38
+      url: https://ftp.ensembl.org/pub/release-110/gtf/homo_sapiens/Homo_sapiens.GRCh38.110.gtf.gz
+  chains:
+    base_url: https://hgdownload.soe.ucsc.edu/goldenPath/{src}/liftOver/{src}To{dst}.over.chain.gz
+    within_rat:            # unify every rat track onto rn6
+      rn4: [rn4ToRn6]
+      rn5: [rn5ToRn6]
+    cross_species:
+      rat_to_human: rn6ToHg38
+      human_to_rat: hg38ToRn6
+  orthologs:
+    source: ensembl_biomart
+    filter: one2one_and_one2many
+    output: derived/orthologs/rat_human.tsv
+
+# ---------------------------------------------------------------------------
+# Download sources
+# ---------------------------------------------------------------------------
+sources:
+  geo_suppl: https://ftp.ncbi.nlm.nih.gov/geo/series/{prefix}/{series}/suppl/
+  geo_soft: https://ftp.ncbi.nlm.nih.gov/geo/series/{prefix}/{series}/soft/{series}_family.soft.gz
+  encode_api: https://www.encodeproject.org
+  chip_atlas:
+    experiment_list: https://dbarchive.biosciencedbc.jp/data/chip-atlas/LATEST/chip_atlas_experiment_list.zip
+    role: uniform reprocessed signal + BED4 peaks (q < 1e-5) for tracks lacking native signal
+
+# ---------------------------------------------------------------------------
+# Datasets
+# ---------------------------------------------------------------------------
+datasets:
+
+  rat_schwann_nerve:
+    id: rat_sc
+    label: Rat sciatic nerve (in vivo; ~70-80% Schwann nuclei)
+    organism: rat
+    source_build: rn5
+    provenance:
+      lab: Svaren lab, UW-Madison
+      geo: [GSE63103, GSE64971, GSE84265, GSE84272]
+    notes: >-
+      Peaks called by HOMER by the original authors; bedGraph signal included.
+      GSE64971 (P15 nerve) is a secondary H3K27ac sample kept for depth.
+    tracks:
+      H3K27ac:
+        - condition: sham
+          series: GSE63103
+          peaks_glob: "*ShamDB_peaks.bed.gz"
+          signal_glob: "*Sham*.bedGraph.gz"
+        - condition: injury
+          series: GSE63103
+          peaks_glob: "*InjuryDB_peaks.bed.gz"
+          signal_glob: "*Injury*.bedGraph.gz"
+        - condition: sham_secondary
+          series: GSE64971
+          peaks_glob: "*H3K27ac_P15*.bed.gz"
+          signal_glob: "*H3K27ac_P15*.bedGraph.gz"
+      H3K27me3:
+        - condition: sham
+          series: GSE84265
+          peaks_glob: "*H3K27me3_peaks.txt.gz"
+          signal_glob: "*K27Me3*.bedGraph.gz"
+      H3K4me3:
+        - condition: sham
+          series: GSE84272
+          peaks_glob: "*Sham_H3K4me3_peaks*.txt.gz"
+          signal_glob: "*Sham_H3K4me3*TagDirectory*.bedGraph.gz"
+        - condition: injury
+          series: GSE84272
+          peaks_glob: "*Cut_H3K4me3_peaks*.txt.gz"
+          signal_glob: "*Cut_H3K4me3*TagDirectory*.bedGraph.gz"
+
+  rat_oligodendrocyte_lineage:
+    id: rat_ol
+    label: Rat cortical oligodendrocyte lineage (cultured OPC, iOL, mOL)
+    organism: rat
+    source_build: rn5        # verified at ingest; falls back to rn4 via liftover validation
+    provenance:
+      geo: [GSE42454, GSE232956]
+      labs: [Emery lab (Yu et al. 2013), 2024 epigenetic rejuvenation study]
+    notes: >-
+      GSE42454 ships author BED peaks per stage, no continuous signal; signal
+      for those SRX accessions comes from ChIP-Atlas reprocessed bigWigs.
+      H3K27me3 slot: primary iOLs, DMSO vehicle control (GSM7398489), native
+      wig signal; peaks via ChIP-Atlas or broad-domain calling on the wig.
+    tracks:
+      H3K27ac:
+        - {condition: OPC, series: GSE42454, gsm: GSM1040159}
+        - {condition: iOL, series: GSE42454, gsm: GSM1040160}
+        - {condition: mOL, series: GSE42454, gsm: GSM1040161}
+      H3K4me3:
+        - {condition: OPC, series: GSE42454, gsm: GSM1040162}
+        - {condition: iOL, series: GSE42454, gsm: GSM1040163}
+        - {condition: mOL, series: GSE42454, gsm: GSM1040164}
+      H3K27me3:
+        - condition: iOL
+          series: GSE232956
+          gsm: GSM7398489
+          condition_detail: DMSO vehicle control, primary immature oligodendrocytes
+          signal_glob: "*DMSO_H3K27me3*.wig.gz"
+
+  human_tibial_nerve:
+    id: human_tn
+    label: Human tibial nerve tissue (in vivo; predominantly Schwann)
+    organism: human
+    source_build: hg38
+    provenance:
+      source: ENCODE tissue panel
+      resolution:
+        # Accessions resolved at ingest time by the query below; existence of
+        # 4 donors x 6 marks was verified on 2026-12-25.
+        query:
+          type: Experiment
+          assay_title: Histone ChIP-seq
+          status: released
+          biosample_summary_contains: tibial nerve
+        marks: [H3K27me3, H3K27ac, H3K4me3]
+      files:
+        signal: fold change over control (bigWig)
+        peaks: peaks (bed, IDR)
+    notes: >-
+      Composition caveat surfaced in the QC panel: peripheral nerve also
+      contains fibroblasts, macrophages, endothelial and perineurial cells.
+
+  human_oligodendrocyte_lineage:
+    id: human_ol
+    label: Human oligodendrocyte lineage (FACS-sorted nuclei, adult DLPFC)
+    organism: human
+    source_build: hg38
+    provenance:
+      geo: GSE239660
+    sample_selection:
+      take: adult donors
+      cell_types: [MO, OPC]
+      max_per_type: 4
+      file_pattern: "{gsm}_Subject_{n}-{TYPE}.1M.bw"
+    tracks:
+      H3K27ac:
+        - {condition: MO, source: GSE239660 bigWig subset}
+        - {condition: OPC, source: GSE239660 bigWig subset}
+    peaks:
+      primary: consensus peak coordinates from series coverage tables
+      fallback: ChIP-Atlas reprocessed BED for the same SRX accessions
+    notes: >-
+      The original study computed the MO-vs-OPC differential with DESeq2 on
+      consensus peaks; this project recomputes it from the same data.
+
+# ---------------------------------------------------------------------------
+# Contrasts. Statistical contrasts never cross species or preparations;
+# cross-preparation comparisons are labeled descriptive.
+# ---------------------------------------------------------------------------
+contrasts:
+  - id: rat_sc_injury
+    label: Schwann injury response (rat)
+    dataset: rat_sc
+    design: injury vs sham
+    marks: [H3K27ac, H3K4me3]
+    type: statistical
+  - id: rat_ol_differentiation
+    label: Oligodendrocyte differentiation (rat)
+    dataset: rat_ol
+    design: iOL+mOL vs OPC
+    marks: [H3K27ac, H3K4me3]
+    type: statistical
+  - id: human_ol_maturation
+    label: Oligodendrocyte maturation (human)
+    dataset: human_ol
+    design: MO vs OPC
+    marks: [H3K27ac]
+    type: statistical
+  - id: rat_sc_vs_ol
+    label: Schwann vs oligodendrocyte (rat, cross-preparation)
+    marks: [H3K27me3, H3K27ac, H3K4me3]
+    type: descriptive
+
+# ---------------------------------------------------------------------------
+# Conservation analysis (the cross-species showcase)
+# ---------------------------------------------------------------------------
+conservation:
+  method: reciprocal liftOver overlap
+  parameters:
+    lift_min_match: 0.1
+    min_overlap_fraction: 0.5
+    background: all liftable peaks, both directions
+    significance: hypergeometric overlap test
+  pairs:
+    - id: schwann
+      label: Schwann-cell binding, rat vs human
+      rat: rat_sc
+      human: human_tn
+      marks: [H3K27ac, H3K27me3, H3K4me3]
+    - id: oligodendrocyte
+      label: Oligodendrocyte binding, rat vs human
+      rat: rat_ol
+      human: human_ol
+      marks: [H3K27ac]
+
+# ---------------------------------------------------------------------------
+# Application
+# ---------------------------------------------------------------------------
+app:
+  views: [gene, peaks, differential, conservation, qc]
+  exports:
+    peaks: BED        # standardized called peaks, downloadable per track
+  static_front_end:
+    host: github_pages
+    repo: rramesh-git/rramesh-git.github.io
+    path: explorer/
+  api:
+    language: rust
+    server: axum
+    host: fly_io
+    memory_mb: 512
+
+# ---------------------------------------------------------------------------
+# Build
+# ---------------------------------------------------------------------------
+build:
+  rust: one crate, two binaries (track-cli for the pipeline, track-server for the API)
+  python: [snakemake, pyBigWig, numpy, scipy, pandas]
+  environment: windows-native python; WSL2 fallback for snakemake if needed

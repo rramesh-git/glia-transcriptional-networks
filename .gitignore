@@ -1,0 +1,22 @@
+# downloaded inputs and pipeline outputs
+data/
+derived/
+*.sqlite
+*.sqlite-journal
+
+# python
+__pycache__/
+.venv/
+*.pyc
+
+# rust
+rust/target/
+
+# front end
+node_modules/
+app/dist/
+
+# misc
+.env
+*.log
+.DS_Store
