@@ -92,8 +92,8 @@ Deployment of the API uses flyctl; the front end is a plain git push.
 - [x] Rust track engine (liftover, quantification, overlap; 10 unit tests; bigWig via bigtools pending)
 - [x] Contrasts and conservation analysis (835k conserved pieces; injury response and differentiation contrasts)
 - [x] SQLite database (1.4M peaks, 122k regions, quant matrix, conservation, contrasts)
-- [ ] API server
-- [ ] Front end
+- [x] API server (axum, artifact-backed; verified in Docker container)
+- [x] Front end (gene, differential, conservation, peaks, QC; browser-verified)
 - [ ] Deploy (Fly.io, GitHub Pages) and flip the site badge
 
 ## License
