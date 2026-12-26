@@ -123,11 +123,13 @@ function renderGene(d, organism) {
   });
   if (tracks.length) {
     const plotDiv = $("#gene-chart");
+    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
     const data = ["promoter", "body"].map((type) => ({
       name: type === "promoter" ? "promoter (TSS ±2kb)" : "gene body",
       type: "bar",
       x: tracks.map(shortLabel),
       y: tracks.map((t) => (byType[type] && byType[type][t]) || 0),
+      marker: { color: type === "promoter" ? (dark ? "#ef4444" : "#dc2626") : "#a1a1aa" },
     }));
     Plotly.newPlot(plotDiv, data, {
       barmode: "group",
@@ -211,13 +213,17 @@ async function loadDiff(reset) {
     `<span class="chip"><b>${(d.counts.ns || 0).toLocaleString()}</b> not significant</span>`,
   ].join("");
 
-  const colors = { gained: "#0f766e", lost: "#b91c1c", ns: "#a8a29e" };
+  const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const colors = dark
+    ? { gained: "#ef4444", lost: "#a1a1aa", ns: "#3f3f46" }
+    : { gained: "#dc2626", lost: "#52525b", ns: "#d4d4d8" };
+  const fallbackNs = dark ? "#3f3f46" : "#d4d4d8";
   Plotly.newPlot($("#volcano"), [
     {
       type: "scattergl", mode: "markers",
       x: d.volcano_points.map((pt) => pt[0]),
       y: d.volcano_points.map((pt) => pt[1]),
-      marker: { size: 3.5, color: d.volcano_points.map((pt) => colors[pt[2]] || "#a8a29e"), opacity: 0.6 },
+      marker: { size: 3.5, color: d.volcano_points.map((pt) => colors[pt[2]] || fallbackNs), opacity: 0.6 },
     },
   ], {
     margin: { t: 10, b: 45, l: 55, r: 20 },
