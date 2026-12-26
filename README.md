@@ -94,7 +94,7 @@ Deployment of the API uses flyctl; the front end is a plain git push.
 - [x] SQLite database (1.4M peaks, 122k regions, quant matrix, conservation, contrasts)
 - [x] API server (axum, artifact-backed; verified in Docker container)
 - [x] Front end (gene, differential, conservation, peaks, QC; browser-verified)
-- [ ] Deploy (Fly.io, GitHub Pages) and flip the site badge
+- [x] Deploy (Fly.io, GitHub Pages) and flip the site badge
 
 ## License
 
