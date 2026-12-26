@@ -1,0 +1,22 @@
+# Fly.io configuration for the Histone Modification Explorer API.
+# Create the app first (unique name): fly apps create raghu-histone-explorer
+app = "raghu-histone-explorer"
+primary_region = "iad"
+
+[build]
+  dockerfile = "deploy/Dockerfile"
+
+[env]
+  PORT = "8080"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # always-on: resume-link visitors must never meet a cold start
+  auto_stop_machines = false
+  auto_start_machines = false
+  min_machines_running = 1
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

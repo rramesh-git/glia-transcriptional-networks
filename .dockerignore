@@ -1,0 +1,15 @@
+# keep the build context small: the server needs rust/, derived/ (minus the
+# sqlite database, which is pipeline state, not a server artifact), and the
+# ortholog table
+data/*
+!data/raw/
+data/raw/*
+!data/raw/ref/
+data/raw/ref/*
+!data/raw/ref/rat_human_orthologs.tsv
+derived/explorer.db
+derived/download.log
+rust/target/
+.venv/
+.git/
+*.log

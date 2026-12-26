@@ -50,8 +50,7 @@ genomes:
       rat_to_human: rn6ToHg38
       human_to_rat: hg38ToRn6
   orthologs:
-    source: ensembl_biomart
-    filter: one2one_and_one2many
+    source: symbol_match   # unique case-insensitive rat/human symbol match; BioMart one-to-one pending upstream attribute rename
     output: derived/orthologs/rat_human.tsv
 
 # ---------------------------------------------------------------------------
