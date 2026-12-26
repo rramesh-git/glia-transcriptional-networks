@@ -34,6 +34,8 @@ any other host later is a config change.
 
 ## Data and provenance
 
+This is an independent personal project with no affiliation with the NIH or any other institution; it is built entirely on publicly available datasets.
+
 All data is public and was re-verified on 2026-12-25.
 
 | Dataset | Organism | Source | Accessions | Marks |
