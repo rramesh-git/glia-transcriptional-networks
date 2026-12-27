@@ -29,7 +29,7 @@ function setOnline(ok, detail) {
 }
 
 // ---------------------------------------------------------------- tabs
-const tabs = ["gene", "diff", "cons", "peaks", "qc"];
+const tabs = ["browser", "gene", "diff", "cons", "peaks", "qc"];
 const loaded = {};
 $("#tabs").addEventListener("click", (e) => {
   const btn = e.target.closest("button");
@@ -45,10 +45,225 @@ $("#tabs").addEventListener("click", (e) => {
 });
 
 function initTab(name) {
+  if (name === "browser") initBrowser();
   if (name === "diff") initDiff();
   if (name === "cons") initCons();
   if (name === "peaks") initPeaks();
   if (name === "qc") initQC();
+}
+
+// ---------------------------------------------------------------- browser
+const BROWSER = { catalog: [], data: null, signals: [] };
+const MARK_COLORS = { H3K4me3: "#4363d8", H3K27ac: "#f58231", H3K27me3: "#911eb4" };
+
+async function initBrowser() {
+  try {
+    const d = await jget("/api/browser/catalog");
+    setOnline(true);
+    fillCellTypes(d.signal_tracks || []);
+  } catch (e) {
+    setOnline(false, e.message);
+    return;
+  }
+  $("#browser-organism").addEventListener("change", () => fillCellTypes(BROWSER.catalog));
+  $("#browser-go").addEventListener("click", loadBrowser);
+  $("#browser-gene").addEventListener("keydown", (e) => e.key === "Enter" && loadBrowser());
+  $("#browser-canvas").addEventListener("click", browserClick);
+}
+
+function fillCellTypes(tracks) {
+  BROWSER.catalog = tracks;
+  const org = $("#browser-organism").value;
+  const cellTypes = [...new Set(tracks.filter((t) => t.organism === org).map((t) => t.cell_type))];
+  if (!cellTypes.length) {
+    $("#browser-celltype").innerHTML = '<option value="">(no signal tracks yet)</option>';
+    return;
+  }
+  $("#browser-celltype").innerHTML = cellTypes.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+}
+
+async function loadBrowser() {
+  const organism = $("#browser-organism").value;
+  const gene = $("#browser-gene").value.trim();
+  const cellType = $("#browser-celltype").value;
+  $("#browser-error").textContent = "";
+  $("#browser-detail").innerHTML = "";
+  if (!gene) return;
+  let d;
+  try {
+    d = await jget(`/api/browser/gene?gene=${encodeURIComponent(gene)}&organism=${organism}`);
+    setOnline(true);
+  } catch (e) {
+    $("#browser-error").textContent = "Gene not found in " + organism + ": " + gene;
+    return;
+  }
+  const tracks = (d.tracks || []).filter((t) => t.cell_type === cellType);
+  const signals = (await Promise.all(
+    tracks.map(async (t) => {
+      try {
+        const s = await jget(
+          `/api/browser/signal?track=${encodeURIComponent(t.id)}&chrom=${encodeURIComponent(d.gene.chrom)}` +
+            `&start=${d.window.start}&end=${d.window.end}&bins=700`
+        );
+        return { meta: t, values: s.values, max: s.max || 0 };
+      } catch (e) {
+        return null;
+      }
+    })
+  )).filter(Boolean);
+  BROWSER.data = d;
+  BROWSER.signals = signals;
+  renderBrowser();
+}
+
+function renderBrowser() {
+  const d = BROWSER.data;
+  const canvas = $("#browser-canvas");
+  const cssWidth = Math.max(canvas.parentElement.clientWidth - 2, 320);
+  const dpr = window.devicePixelRatio || 1;
+  const rowH = 96;
+  const geneH = 52;
+  const topPad = 26;
+  const height = topPad + geneH + BROWSER.signals.length * rowH + 14;
+  canvas.width = cssWidth * dpr;
+  canvas.height = height * dpr;
+  canvas.style.height = height + "px";
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const style = getComputedStyle(document.documentElement);
+  const accent = style.getPropertyValue("--accent").trim() || "#dc2626";
+  const muted = style.getPropertyValue("--muted").trim() || "#52525b";
+  const border = style.getPropertyValue("--border").trim() || "#e4e4e7";
+  const text = style.getPropertyValue("--text").trim() || "#18181b";
+  const W = cssWidth;
+  const ws = d.window.start;
+  const we = d.window.end;
+  const x = (g) => ((g - ws) / (we - ws)) * W;
+
+  ctx.clearRect(0, 0, W, height);
+
+  // annotation bands: promoters and enhancers
+  const bands = [];
+  (d.promoters || []).forEach((p) => bands.push({ ...p, kind: "promoter", color: accent }));
+  (d.enhancers || []).forEach((e, i) => bands.push({ ...e, kind: "enhancer", tag: "E" + (i + 1), color: muted }));
+  bands.forEach((b) => {
+    const bx0 = Math.max(x(b.start), 0);
+    const bx1 = Math.min(x(b.end), W);
+    if (bx1 <= bx0) return;
+    ctx.fillStyle = b.kind === "promoter" ? "rgba(220,38,38,0.10)" : "rgba(120,120,130,0.12)";
+    ctx.fillRect(bx0, topPad, bx1 - bx0, height - topPad - 6);
+    ctx.strokeStyle = b.color;
+    ctx.globalAlpha = 0.55;
+    ctx.strokeRect(bx0 + 0.5, topPad + 0.5, bx1 - bx0 - 1, height - topPad - 7);
+    ctx.globalAlpha = 1;
+  });
+
+  // gene model
+  const geneY = topPad + geneH / 2;
+  const g = d.gene;
+  ctx.strokeStyle = text;
+  ctx.fillStyle = text;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(Math.max(x(g.start), 0), geneY);
+  ctx.lineTo(Math.min(x(g.end), W), geneY);
+  ctx.stroke();
+  (d.exons || []).forEach(([s, e]) => {
+    const ex0 = Math.max(x(s), 0);
+    const ex1 = Math.min(x(e), W);
+    if (ex1 <= ex0) return;
+    ctx.fillRect(ex0, geneY - 5, ex1 - ex0, 10);
+  });
+  ctx.font = "600 11px system-ui, sans-serif";
+  ctx.fillText(`${g.name}  ${g.chrom}:${g.start.toLocaleString()}-${g.end.toLocaleString()} (${g.strand})`, 4, topPad + 12);
+
+  // signal tracks
+  BROWSER.signals.forEach((sig, i) => {
+    const yTop = topPad + geneH + i * rowH;
+    const yBase = yTop + rowH - 18;
+    const plotH = rowH - 34;
+    const color = MARK_COLORS[sig.meta.mark] || "#4363d8";
+    const label = `${sig.meta.mark} · ${sig.meta.condition || ""}` + (sig.meta.lifted_from ? `  (lifted from ${sig.meta.lifted_from})` : "");
+    ctx.font = "600 11px system-ui, sans-serif";
+    ctx.fillStyle = text;
+    ctx.fillText(label, 4, yTop + 12);
+    ctx.strokeStyle = border;
+    ctx.beginPath();
+    ctx.moveTo(0, yBase + 0.5);
+    ctx.lineTo(W, yBase + 0.5);
+    ctx.stroke();
+    const max = Math.max(sig.max, 0.001);
+    const n = sig.values.length;
+    ctx.beginPath();
+    ctx.moveTo(0, yBase);
+    for (let b = 0; b < n; b++) {
+      const bx = (b / n) * W;
+      const v = sig.values[b] / max;
+      ctx.lineTo(bx, yBase - v * plotH);
+    }
+    ctx.lineTo(W, yBase);
+    ctx.closePath();
+    ctx.globalAlpha = 0.35;
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+    ctx.fillStyle = muted;
+    ctx.font = "10px system-ui, sans-serif";
+    ctx.fillText("max " + sig.max.toFixed(2), W - 70, yTop + 12);
+  });
+
+  // coordinate ruler
+  ctx.fillStyle = muted;
+  ctx.font = "10px system-ui, sans-serif";
+  [ws, (ws + we) / 2, we].forEach((pos) => {
+    const bx = x(pos);
+    ctx.fillText(Math.round(pos / 1000) + " kb", Math.min(Math.max(bx - 18, 2), W - 44), height - 3);
+  });
+
+  // band labels (last, so they sit on top)
+  ctx.font = "600 10px system-ui, sans-serif";
+  bands.slice(0, 12).forEach((b, i) => {
+    const bx = (Math.max(x(b.start), 0) + Math.min(x(b.end), W)) / 2;
+    const y = 8 + (i % 3) * 12;
+    ctx.fillStyle = b.color;
+    ctx.textAlign = "center";
+    ctx.fillText(b.kind === "promoter" ? "promoter" : b.tag, bx, y);
+    ctx.textAlign = "left";
+  });
+
+  // legend chips
+  $("#browser-legend").innerHTML = bands
+    .map((b) => {
+      const label = b.kind === "promoter" ? b.label : `${b.tag}: ${b.label}`;
+      return `<span class="chip" data-band="${b.kind === "promoter" ? "promoter" : b.tag}">${esc(label)}</span>`;
+    })
+    .join("");
+  BROWSER.bands = bands;
+}
+
+function browserClick(ev) {
+  const d = BROWSER.data;
+  if (!d || !BROWSER.bands) return;
+  const canvas = $("#browser-canvas");
+  const rect = canvas.getBoundingClientRect();
+  const gx = ((ev.clientX - rect.left) / rect.width) * (d.window.end - d.window.start) + d.window.start;
+  const hit = BROWSER.bands.find((b) => gx >= b.start && gx <= b.end);
+  const detail = $("#browser-detail");
+  if (!hit) {
+    detail.innerHTML = `<span class="sub">Position ${d.gene.chrom}:${Math.round(gx).toLocaleString()} — click a highlighted promoter or enhancer for details.</span>`;
+    return;
+  }
+  const tag = hit.kind === "promoter" ? "promoter" : hit.tag;
+  detail.innerHTML = `
+    <div class="gene-head">
+      <span class="sym">${esc(tag)}</span>
+      <span class="coords">${esc(hit.chrom)}:${hit.start.toLocaleString()}-${hit.end.toLocaleString()}</span>
+      <span class="sub">${esc(hit.label)} · track ${esc(hit.track)} (${esc(hit.condition || "")})</span>
+    </div>
+    <p class="sub">Motif enrichment, eQTL-linked enhancer evidence, and transcription-factor network
+    analysis for this element arrive in the next build phase.</p>`;
 }
 
 // ---------------------------------------------------------------- gene

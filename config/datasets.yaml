@@ -67,6 +67,18 @@ sources:
 # ---------------------------------------------------------------------------
 # Datasets
 # ---------------------------------------------------------------------------
+cell_types:
+  scope: >-
+    Fixed by Raghu 2026-12-26. Schwann-cell-precursor lineage, terminally
+    differentiated cells only: myelinating Schwann cells, non-myelinating
+    Schwann cells, melanocytes, endoneurial fibroblasts, satellite glia,
+    enteric glia, enteric neurons, chromaffin cells. Oligodendrocyte lineage:
+    OPCs and mature oligodendrocytes. All future data acquisition targets
+    these lineages; public datasets only.
+  available_now:
+    rat: [Schwann, sciatic nerve (sham vs injury), OPC, iOL, mOL]
+    human: [tibial-nerve Schwann (tissue-level), sorted OPC, sorted MO]
+
 datasets:
 
   rat_schwann_nerve:

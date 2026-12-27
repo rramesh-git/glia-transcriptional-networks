@@ -6,9 +6,9 @@
 <title>Histone Modification Explorer</title>
 <meta name="description" content="Cross-species explorer for histone modification ChIP-seq in myelinating glia: Schwann cells and oligodendrocytes, rat and human.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23dc2626'/%3E%3Ctext x='32' y='43' font-family='Georgia,serif' font-size='28' fill='white' text-anchor='middle'%3EH3%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" defer></script>
-<script src="app.js?v=2" defer></script>
+<script src="app.js?v=3" defer></script>
 </head>
 <body>
 <header>
@@ -16,7 +16,8 @@
     <h1>Histone Modification Explorer</h1>
     <p class="tagline">Myelinating glia epigenomics, rat and human: Schwann cells and oligodendrocytes, H3K27me3 / H3K27ac / H3K4me3</p>
     <nav id="tabs">
-      <button data-tab="gene" class="active">Gene</button>
+      <button data-tab="browser" class="active">Browser</button>
+      <button data-tab="gene">Gene</button>
       <button data-tab="diff">Differential</button>
       <button data-tab="cons">Conservation</button>
       <button data-tab="peaks">Peaks</button>
@@ -28,7 +29,23 @@
 
 <main class="wrap">
 
-  <section id="tab-gene" class="tab">
+  <section id="tab-browser" class="tab">
+    <div class="controls">
+      <select id="browser-organism">
+        <option value="rat">Rat (rn6)</option>
+        <option value="human">Human (hg38)</option>
+      </select>
+      <select id="browser-celltype"></select>
+      <input id="browser-gene" placeholder="Gene, e.g. Mpz, Mbp, Shh" size="24">
+      <button id="browser-go">View</button>
+    </div>
+    <div id="browser-error" class="hint"></div>
+    <canvas id="browser-canvas" height="80"></canvas>
+    <div id="browser-legend" class="chips"></div>
+    <div id="browser-detail" class="browser-detail"></div>
+  </section>
+
+  <section id="tab-gene" class="tab" hidden>
     <div class="controls">
       <select id="gene-organism">
         <option value="rat">Rat (rn6)</option>

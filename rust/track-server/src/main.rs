@@ -19,17 +19,19 @@ use tower_http::cors::CorsLayer;
 
 use trackengine::bed::{read_bed, BedRecord};
 
+mod browser;
+
 type Cache<T> = Mutex<HashMap<String, Arc<T>>>;
 type Shared<T> = Arc<Cache<T>>;
 
-struct AppState {
+pub(crate) struct AppState {
     root: PathBuf,
     peaks: Shared<Vec<BedRecord>>,
     conserved: Shared<Vec<BedRecord>>,
 }
 
 impl AppState {
-    fn peaks(&self, track_id: &str) -> Result<Arc<Vec<BedRecord>>, String> {
+    pub(crate) fn peaks(&self, track_id: &str) -> Result<Arc<Vec<BedRecord>>, String> {
         cached(&self.peaks, track_id, || {
             let id = track_id.trim_end_matches("__peaks");
             for dir in ["derived/peaks_rn6", "derived/peaks"] {
@@ -68,7 +70,7 @@ fn cached<T>(cache: &Cache<T>, key: &str, load: impl FnOnce() -> Result<T, Strin
     Ok(v)
 }
 
-fn root() -> &'static Path {
+pub(crate) fn root() -> &'static Path {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
         std::env::var("EXPLORER_ROOT").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("."))
@@ -79,13 +81,13 @@ fn root() -> &'static Path {
 // Lazy-loaded reference data
 // ---------------------------------------------------------------------------
 
-struct GeneRow {
-    gene_id: String,
-    name: String,
-    chrom: String,
-    start: u64,
-    end: u64,
-    strand: String,
+pub(crate) struct GeneRow {
+    pub(crate) gene_id: String,
+    pub(crate) name: String,
+    pub(crate) chrom: String,
+    pub(crate) start: u64,
+    pub(crate) end: u64,
+    pub(crate) strand: String,
 }
 
 struct RegionRow {
@@ -98,7 +100,7 @@ struct RegionRow {
     end: u64,
 }
 
-fn genes(organism: &str) -> Arc<Vec<GeneRow>> {
+pub(crate) fn genes(organism: &str) -> Arc<Vec<GeneRow>> {
     static CACHE: OnceLock<Mutex<HashMap<String, Arc<Vec<GeneRow>>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     let mut guard = cache.lock().unwrap();
@@ -267,7 +269,7 @@ fn orthologs() -> Arc<HashMap<String, String>> {
     .clone()
 }
 
-fn manifest_tracks() -> Value {
+pub(crate) fn manifest_tracks() -> Value {
     static CACHE: OnceLock<Value> = OnceLock::new();
     CACHE
         .get_or_init(|| {
@@ -673,6 +675,9 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/conservation/regions", get(api_conserved_regions))
         .route("/api/conservation/bed", get(api_conserved_bed))
         .route("/api/qc", get(api_qc))
+        .route("/api/browser/catalog", get(browser::browser_catalog))
+        .route("/api/browser/gene", get(browser::browser_gene))
+        .route("/api/browser/signal", get(browser::browser_signal))
         .layer(CorsLayer::permissive())
         .with_state(state);
     let port: u16 = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8080);

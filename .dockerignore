@@ -13,3 +13,4 @@ rust/target/
 .venv/
 .git/
 *.log
+derived/signal/_work
