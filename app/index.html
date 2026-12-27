@@ -6,10 +6,10 @@
 <title>Histone Modification Explorer</title>
 <meta name="description" content="Cross-species explorer for histone modification ChIP-seq in myelinating glia: Schwann cells and oligodendrocytes, rat and human.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23dc2626'/%3E%3Ctext x='32' y='43' font-family='Georgia,serif' font-size='28' fill='white' text-anchor='middle'%3EH3%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js" defer></script>
-<script src="app.js?v=12" defer></script>
+<script src="app.js?v=13" defer></script>
 </head>
 <body>
 <header>
@@ -37,6 +37,8 @@
         <option value="human">Human (hg38)</option>
       </select>
       <select id="browser-celltype"></select>
+      <select id="browser-celltype2" hidden></select>
+      <label class="compare-toggle"><input type="checkbox" id="browser-compare"> compare</label>
       <input id="browser-gene" placeholder="Gene, e.g. Mpz, Mbp, Shh" size="24">
       <button id="browser-go">View</button>
       <button id="browser-reset" class="ghost" hidden>Reset view</button>

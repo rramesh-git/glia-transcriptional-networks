@@ -199,13 +199,31 @@ fn track_meta(track_id: &str) -> Option<Value> {
 // Schwann cells (sciatic nerve), mature oligodendrocytes (rat mOL + human
 // MO-gained), and the human Schwann counterpart (tibial nerve).
 const CELL_TYPES: [(&str, &[&str]); 2] = [
-    ("rat", &["Schwann cells (sciatic nerve)", "mature oligodendrocytes (cortex, cultured)"]),
-    ("human", &["Schwann cells (tibial nerve)", "mature oligodendrocytes (DLPFC)", "OPCs (DLPFC)"]),
+    (
+        "rat",
+        &[
+            "Schwann cells (sciatic nerve, sham)",
+            "Schwann cells (sciatic nerve, injury)",
+            "mature oligodendrocytes (cortex, cultured)",
+        ],
+    ),
+    (
+        "human",
+        &[
+            "Schwann cells (tibial nerve)",
+            "mature oligodendrocytes (DLPFC)",
+            "OPCs (DLPFC)",
+        ],
+    ),
 ];
 
 fn track_cell_type(dataset: &str, condition: &str) -> Option<&'static str> {
     match dataset {
-        "rat_sc" => Some("Schwann cells (sciatic nerve)"),
+        "rat_sc" => match condition {
+            "sham" | "sham_secondary" => Some("Schwann cells (sciatic nerve, sham)"),
+            "injury" => Some("Schwann cells (sciatic nerve, injury)"),
+            _ => None,
+        },
         "rat_ol" => {
             if condition == "mOL" {
                 Some("mature oligodendrocytes (cortex, cultured)")
@@ -232,9 +250,12 @@ fn track_cell_type(dataset: &str, condition: &str) -> Option<&'static str> {
 // Svaren-lab beds carry magnitude scores; 100 is a light junk floor.
 // rat_ol (Yu 2013) and human_ol (contrast-derived, already q-filtered) keep
 // all regions: no floor.
-fn score_floor(dataset: &str) -> Option<f64> {
+fn score_floor(dataset: &str, condition: &str) -> Option<f64> {
     match dataset {
         "human_tn" => Some(13.0),
+        // the P15 secondary track is entirely scoreless (all peaks score 0);
+        // a floor would drop every region, so it passes unfiltered
+        "rat_sc" if condition == "sham_secondary" => None,
         "rat_sc" => Some(100.0),
         _ => None,
     }
@@ -331,7 +352,7 @@ pub async fn browser_gene(
         }
         let mark = t.get("mark").and_then(|v| v.as_str()).unwrap_or("");
         let tid = t.get("id").and_then(|v| v.as_str()).unwrap_or("");
-        let floor = score_floor(dataset);
+        let floor = score_floor(dataset, condition);
         let scored = has_peak_scores(dataset);
         let Ok(set) = state.peaks(tid) else {
             continue;
@@ -399,9 +420,35 @@ pub async fn browser_gene(
         merged.push(e);
     }
 
-    // selection: ALL intragenic enhancers (overlapping the gene body) plus the
-    // top five INTERGENIC enhancers by rank score
-    let (mut intragenic, mut intergenic): (Vec<_>, Vec<_>) = merged
+    // enhancer LOCI: stitch peaks within 1kb into single loci. H3K27ac marks
+    // the nucleosomes FLANKING an enhancer core, so one enhancer typically
+    // reads as a doublet of peaks; per-peak labeling splits single enhancers
+    // and mis-ranks loci against the top-5 cutoff.
+    let mut loci: Vec<(u64, u64, f64, String, Vec<String>, bool)> = Vec::new();
+    for e in merged {
+        if let Some(last) = loci.last_mut() {
+            if e.0 <= last.1 + 1_000 {
+                if e.1 > last.1 {
+                    last.1 = e.1;
+                }
+                if e.2 > last.2 {
+                    last.2 = e.2;
+                    last.3 = e.3;
+                }
+                for c in &e.4 {
+                    if !last.4.contains(c) {
+                        last.4.push(c.clone());
+                    }
+                }
+                continue;
+            }
+        }
+        loci.push(e);
+    }
+
+    // selection: ALL intragenic enhancer loci (overlapping the gene body)
+    // plus the top five INTERGENIC loci by rank score
+    let (mut intragenic, mut intergenic): (Vec<_>, Vec<_>) = loci
         .into_iter()
         .partition(|e| e.0 < g.end && e.1 > g.start);
     intergenic.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
@@ -456,8 +503,21 @@ pub async fn browser_gene(
         .unwrap_or_default()
         .into_iter()
         .filter(|t| {
-            t.get("organism").and_then(|v| v.as_str()) == Some(organism.as_str())
-                && t.get("cell_type").and_then(|v| v.as_str()) == Some(cell_type.as_str())
+            let org = t.get("organism").and_then(|v| v.as_str()).unwrap_or("");
+            let ct = t.get("cell_type").and_then(|v| v.as_str()).unwrap_or("");
+            let cond = t.get("condition").and_then(|v| v.as_str()).unwrap_or("");
+            // the manifest predates the sham/injury split: map the old
+            // combined Schwann label onto the split cell-type names
+            let mapped = if org == "rat" && ct == "Schwann cells (sciatic nerve)" {
+                match cond {
+                    "sham" | "sham_secondary" => "Schwann cells (sciatic nerve, sham)",
+                    "injury" => "Schwann cells (sciatic nerve, injury)",
+                    _ => ct,
+                }
+            } else {
+                ct
+            };
+            org == organism.as_str() && mapped == cell_type.as_str()
         })
         .collect();
 
@@ -500,7 +560,7 @@ pub async fn browser_gene(
         },
         "limitations": limitations,
         "tracks": signal_tracks,
-        "method": "enhancers = MACS2-called H3K27ac peaks of the selected cell type within 250kb (cis) of the gene, promoter-overlapping regions excluded, overlapping calls merged across conditions; ALL intragenic enhancers are shown plus the top 5 intergenic by peak score (region length for scoreless Yu 2013 data); fewer than 5 intergenic enhancers means no further qualifying peak exists in the data within the search radius; the view spans the gene +/-10kb union the selected enhancers",
+        "method": "enhancers = H3K27ac peak loci of the selected cell type within 250kb (cis) of the gene: MACS2-significant peaks, promoter-overlapping regions excluded, overlapping calls merged across conditions, then peaks within 1kb stitched into single enhancer LOCI (H3K27ac marks the nucleosomes flanking an enhancer core, so one enhancer typically appears as a peak doublet); ALL intragenic loci are shown plus the top 5 intergenic LOCI by peak score (region length for scoreless Yu 2013 data); fewer than 5 intergenic means no further qualifying locus exists in the data; the view spans the gene +/-10kb union the selected loci",
     })))
 }
 

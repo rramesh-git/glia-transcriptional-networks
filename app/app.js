@@ -70,34 +70,42 @@ async function initBrowser() {
   $("#browser-organism").addEventListener("change", fillCellTypes);
   $("#browser-go").addEventListener("click", loadBrowser);
   $("#browser-reset").addEventListener("click", resetView);
+  $("#browser-celltype2").addEventListener("change", loadBrowser);
+  $("#browser-compare").addEventListener("change", (e) => {
+    $("#browser-celltype2").hidden = !e.target.checked;
+    if (BROWSER.data || $("#browser-gene").value.trim()) loadBrowser();
+  });
   $("#browser-gene").addEventListener("keydown", (e) => e.key === "Enter" && loadBrowser());
   $("#browser-canvas").addEventListener("click", browserClick);
   $("#browser-legend").addEventListener("click", (e) => {
     const chip = e.target.closest(".chip");
     if (!chip || !BROWSER.bands) return;
-    const band = BROWSER.bands.find(
-      (b) => (b.kind === "promoter" ? "promoter" : b.tag) === chip.dataset.band
-    );
+    const band = BROWSER.bands.find((b) => b.tag === chip.dataset.band);
     if (band) zoomToBand(band);
   });
 }
 
 async function fetchSignalsForWindow(start, end) {
-  const d = BROWSER.data;
-  const tracks = d.tracks || [];
-  return (await Promise.all(
-    tracks.map(async (t) => {
-      try {
-        const s = await jget(
-          `/api/browser/signal?track=${encodeURIComponent(t.id)}&chrom=${encodeURIComponent(d.gene.chrom)}` +
-            `&start=${start}&end=${end}&bins=700`
-        );
-        return { meta: t, values: s.values, max: s.max || 0 };
-      } catch (e) {
-        return null;
-      }
-    })
-  )).filter(Boolean);
+  const datasets = [BROWSER.data, BROWSER.dataB].filter(Boolean);
+  const out = [];
+  for (const d of datasets) {
+    const tracks = d.tracks || [];
+    const part = await Promise.all(
+      tracks.map(async (t) => {
+        try {
+          const s = await jget(
+            `/api/browser/signal?track=${encodeURIComponent(t.id)}&chrom=${encodeURIComponent(d.gene.chrom)}` +
+              `&start=${start}&end=${end}&bins=700`
+          );
+          return { meta: t, values: s.values, max: s.max || 0 };
+        } catch (e) {
+          return null;
+        }
+      })
+    );
+    out.push(...part.filter(Boolean));
+  }
+  return out;
 }
 
 async function zoomToBand(band) {
@@ -116,7 +124,10 @@ async function resetView() {
   const d = BROWSER.data;
   if (!d || !BROWSER.zoom) return;
   BROWSER.zoom = null;
-  BROWSER.signals = await fetchSignalsForWindow(d.window.start, d.window.end);
+  const dB = BROWSER.dataB;
+  const start = dB ? Math.min(d.window.start, dB.window.start) : d.window.start;
+  const end = dB ? Math.max(d.window.end, dB.window.end) : d.window.end;
+  BROWSER.signals = await fetchSignalsForWindow(start, end);
   renderBrowser();
 }
 
@@ -128,52 +139,80 @@ function fillCellTypes() {
   }
   if (!cellTypes.length) {
     $("#browser-celltype").innerHTML = '<option value="">(no cell types yet)</option>';
+    $("#browser-celltype2").innerHTML = '<option value="">(no cell types yet)</option>';
     return;
   }
   $("#browser-celltype").innerHTML = cellTypes.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  // compare select: same list, default to the second entry
+  $("#browser-celltype2").innerHTML = cellTypes
+    .map((c, i) => `<option value="${esc(c)}"${i === 1 ? " selected" : ""}>${esc(c)}</option>`)
+    .join("");
 }
 
 async function loadBrowser() {
   const organism = $("#browser-organism").value;
   const gene = $("#browser-gene").value.trim();
   const cellType = $("#browser-celltype").value;
+  const compareOn = $("#browser-compare").checked;
+  const cellType2 = compareOn ? $("#browser-celltype2").value : null;
   $("#browser-error").textContent = "";
   $("#browser-detail").innerHTML = "";
   if (!gene) return;
+  const fetchGene = (ct) =>
+    jget(
+      `/api/browser/gene?gene=${encodeURIComponent(gene)}&organism=${organism}` +
+        `&cell_type=${encodeURIComponent(ct)}`
+    );
   let d;
   try {
-    d = await jget(
-      `/api/browser/gene?gene=${encodeURIComponent(gene)}&organism=${organism}` +
-        `&cell_type=${encodeURIComponent(cellType)}`
-    );
+    d = await fetchGene(cellType);
     setOnline(true);
   } catch (e) {
     $("#browser-error").textContent = "Gene not found in " + organism + ": " + gene;
     return;
   }
-  const tracks = d.tracks || [];
-  const signals = (await Promise.all(
-    tracks.map(async (t) => {
-      try {
-        const s = await jget(
-          `/api/browser/signal?track=${encodeURIComponent(t.id)}&chrom=${encodeURIComponent(d.gene.chrom)}` +
-            `&start=${d.window.start}&end=${d.window.end}&bins=700`
-        );
-        return { meta: t, values: s.values, max: s.max || 0 };
-      } catch (e) {
-        return null;
-      }
-    })
-  )).filter(Boolean);
+  let d2 = null;
+  if (compareOn && cellType2 && cellType2 !== cellType) {
+    try {
+      d2 = await fetchGene(cellType2);
+    } catch (e) {
+      $("#browser-error").textContent = "compare cell type failed: " + cellType2;
+    }
+  }
+  BROWSER.dataB = d2;
+  const fetchSignals = (d) =>
+    Promise.all(
+      (d.tracks || []).map(async (t) => {
+        try {
+          const s = await jget(
+            `/api/browser/signal?track=${encodeURIComponent(t.id)}&chrom=${encodeURIComponent(d.gene.chrom)}` +
+              `&start=${d.window.start}&end=${d.window.end}&bins=700`
+          );
+          return { meta: t, values: s.values, max: s.max || 0 };
+        } catch (e) {
+          return null;
+        }
+      })
+    ).then((r) => r.filter(Boolean));
+  const signals = await fetchSignals(d);
+  const signals2 = d2 ? await fetchSignals(d2) : [];
   BROWSER.data = d;
   BROWSER.zoom = null;
-  BROWSER.signals = signals;
+  BROWSER.signals = signals.concat(signals2);
   renderBrowser();
 }
 
 function renderBrowser() {
   const d = BROWSER.data;
-  const view = BROWSER.zoom || d.window;
+  const dB = BROWSER.dataB;
+  const compareSet = !!dB;
+  const baseWindow = compareSet
+    ? {
+        start: Math.min(d.window.start, dB.window.start),
+        end: Math.max(d.window.end, dB.window.end),
+      }
+    : d.window;
+  const view = BROWSER.zoom || baseWindow;
   const ws = view.start;
   const we = view.end;
   const canvas = $("#browser-canvas");
@@ -206,19 +245,32 @@ function renderBrowser() {
   (d.promoters || []).forEach((p) => {
     const k = `${p.start}:${p.end}`;
     if (!promoterByKey.has(k)) {
-      const band = { ...p, kind: "promoter", color: accent, support: [p.track] };
+      const band = { ...p, kind: "promoter", tag: "promoter", set: "A", color: accent, support: [p.track] };
       promoterByKey.set(k, band);
       bands.push(band);
     } else {
       promoterByKey.get(k).support.push(p.track);
     }
   });
-  (d.enhancers || []).forEach((e) => bands.push({ ...e, kind: "enhancer", tag: e.tag || "E", color: muted }));
+  (d.enhancers || []).forEach((e) => bands.push({ ...e, kind: "enhancer", tag: e.tag || "E", set: "A", color: muted }));
+  // compare set B: prime-tagged, teal
+  if (dB) {
+    (dB.promoters || []).forEach((p) => {
+      bands.push({ ...p, kind: "promoter", tag: "promoter\u2032", set: "B", color: "#0f766e", support: [p.track] });
+    });
+    (dB.enhancers || []).forEach((e) =>
+      bands.push({ ...e, kind: "enhancer", tag: (e.tag || "E") + "\u2032", set: "B", color: "#0f766e" })
+    );
+  }
   bands.forEach((b) => {
     const bx0 = Math.max(x(b.start), 0);
     const bx1 = Math.min(x(b.end), W);
     if (bx1 <= bx0) return;
-    ctx.fillStyle = b.kind === "promoter" ? "rgba(220,38,38,0.10)" : "rgba(120,120,130,0.12)";
+    const fill =
+      b.kind === "promoter"
+        ? b.set === "B" ? "rgba(15,118,110,0.10)" : "rgba(220,38,38,0.10)"
+        : b.set === "B" ? "rgba(15,118,110,0.12)" : "rgba(120,120,130,0.12)";
+    ctx.fillStyle = fill;
     ctx.fillRect(bx0, laneBottom, bx1 - bx0, height - laneBottom - 6);
     ctx.strokeStyle = b.color;
     ctx.globalAlpha = 0.55;
@@ -343,29 +395,38 @@ function renderBrowser() {
       const cx = (Math.max(x(b.start), 0) + Math.min(x(b.end), W)) / 2;
       ctx.fillStyle = b.color;
       ctx.textAlign = "center";
-      ctx.fillText(b.kind === "promoter" ? "promoter" : b.tag, cx, topPad + 11);
+      ctx.fillText(b.tag, cx, topPad + 11);
       ctx.textAlign = "left";
     });
 
   // legend: aggregation disclosure and data-limitation notes first, then chips
-  const agg = d.aggregation || {};
-  const aggNote = agg.aggregated
-    ? `<span class="agg-note">H3K27ac peak sets aggregated: ${esc((agg.conditions || []).join(", "))}</span>`
-    : "";
-  const limNote = (d.limitations || []).length
-    ? `<span class="agg-note limit">${esc(d.limitations.join(" · "))}</span>`
-    : "";
+  const aggOf = (dd) =>
+    dd && dd.aggregation && dd.aggregation.aggregated
+      ? `H3K27ac peak sets aggregated: ${(dd.aggregation.conditions || []).join(", ")}`
+      : "";
+  const limOf = (dd) => (dd && (dd.limitations || []).length ? dd.limitations.join(" · ") : "");
+  const aggNote = [aggOf(d), aggOf(dB)].filter(Boolean).map((t) => `<span class="agg-note">${esc(t)}</span>`).join("");
+  const limNote = [limOf(d), limOf(dB)]
+    .filter(Boolean)
+    .map((t) => `<span class="agg-note limit">${esc(t)}</span>`)
+    .join("");
   const zoomNote = BROWSER.zoom
     ? `<span class="agg-note">zoomed to ${BROWSER.zoom.band} (${((we - ws) / 1000).toFixed(1)}kb); press Reset view to zoom out</span>`
     : "";
+  const compareNote = compareSet
+    ? `<span class="agg-note">compare: ${esc($("#browser-celltype").value)} (zinc, E/I) vs ${esc(
+        $("#browser-celltype2").value
+      )} (teal, E′/I′)</span>`
+    : "";
   $("#browser-legend").innerHTML =
     zoomNote +
+    compareNote +
     aggNote +
     limNote +
     bands
       .map((b) => {
         const label = b.kind === "promoter" ? b.label : `${b.tag}: ${b.label}`;
-        return `<span class="chip" data-band="${b.kind === "promoter" ? "promoter" : b.tag}">${esc(label)}</span>`;
+        return `<span class="chip${b.set === "B" ? " b" : ""}" data-band="${b.tag}">${esc(label)}</span>`;
       })
       .join("");
   BROWSER.bands = bands;
@@ -375,7 +436,14 @@ function renderBrowser() {
 function browserClick(ev) {
   const d = BROWSER.data;
   if (!d || !BROWSER.bands) return;
-  const view = BROWSER.zoom || d.window;
+  const dB = BROWSER.dataB;
+  const baseWindow = dB
+    ? {
+        start: Math.min(d.window.start, dB.window.start),
+        end: Math.max(d.window.end, dB.window.end),
+      }
+    : d.window;
+  const view = BROWSER.zoom || baseWindow;
   const canvas = $("#browser-canvas");
   const rect = canvas.getBoundingClientRect();
   const gx = ((ev.clientX - rect.left) / rect.width) * (view.end - view.start) + view.start;

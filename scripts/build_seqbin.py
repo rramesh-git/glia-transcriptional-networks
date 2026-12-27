@@ -27,23 +27,36 @@ ORG = {
     "rat": {
         "fasta": "data/raw/genome/rn6.fa.gz",
         "genes": "derived/regions/rat_genes.tsv",
-        "tracks": [
-            ("rat_sc__H3K27ac__sham__peaks", 100.0),
-            ("rat_sc__H3K27ac__injury__peaks", 100.0),
-            ("rat_sc__H3K27ac__sham_secondary__peaks", 100.0),
-            ("rat_ol__H3K27ac__mOL__peaks", None),
+        # families = one entry per browser cell type
+        "families": [
+            ("Schwann cells (sciatic nerve, sham)", [
+                ("rat_sc__H3K27ac__sham__peaks", 100.0),
+                ("rat_sc__H3K27ac__sham_secondary__peaks", None),  # P15: scoreless, no floor
+            ]),
+            ("Schwann cells (sciatic nerve, injury)", [
+                ("rat_sc__H3K27ac__injury__peaks", 100.0),
+            ]),
+            ("mature oligodendrocytes (cortex, cultured)", [
+                ("rat_ol__H3K27ac__mOL__peaks", None),
+            ]),
         ],
     },
     "human": {
         "fasta": "data/raw/genome/hg38.fa.gz",
         "genes": "derived/regions/human_genes.tsv",
-        "tracks": [
-            ("human_tn__H3K27ac__F53__peaks", 13.0),
-            ("human_tn__H3K27ac__M54__peaks", 13.0),
-            ("human_tn__H3K27ac__F51__peaks", 13.0),
-            ("human_tn__H3K27ac__M37__peaks", 13.0),
-            ("human_ol__H3K27ac__MO_gained__peaks", None),
-            ("human_ol__H3K27ac__OPC_gained__peaks", None),
+        "families": [
+            ("Schwann cells (tibial nerve)", [
+                ("human_tn__H3K27ac__F53__peaks", 13.0),
+                ("human_tn__H3K27ac__M54__peaks", 13.0),
+                ("human_tn__H3K27ac__F51__peaks", 13.0),
+                ("human_tn__H3K27ac__M37__peaks", 13.0),
+            ]),
+            ("mature oligodendrocytes (DLPFC)", [
+                ("human_ol__H3K27ac__MO_gained__peaks", None),
+            ]),
+            ("OPCs (DLPFC)", [
+                ("human_ol__H3K27ac__OPC_gained__peaks", None),
+            ]),
         ],
     },
 }
@@ -105,6 +118,19 @@ def merge(peaks):
     return [tuple(m) for m in merged]
 
 
+def stitch(peaks, gap=1000):
+    """Peaks within `gap` become one enhancer locus (flanking-nucleosome
+    doublets), mirroring the server's locus stitching."""
+    loci = []
+    for c, s, e in peaks:
+        if loci and loci[-1][0] == c and s <= loci[-1][2] + gap:
+            if e > loci[-1][2]:
+                loci[-1][2] = e
+        else:
+            loci.append([c, s, e])
+    return [tuple(m) for m in loci]
+
+
 def gene_windows(genes):
     wins = sorted([c, max(s - 250_000, 0), e + 250_000] for c, s, e, _ in genes)
     out = []
@@ -143,28 +169,16 @@ def build(org):
 
     wins = gene_windows(genes)
     print(f"{org}: {len(wins)} merged gene windows (250kb)")
-    # families = one entry per cell type; merging within a family makes stored
-    # spans match the browser's cross-condition merged enhancers exactly
-    if org == "rat":
-        families = [
-            [t for t, _ in cfg["tracks"][:3]],  # Schwann (sciatic nerve): sham+injury+P15
-            [t for t, _ in cfg["tracks"][3:]],  # cultured mOL
-        ]
-    else:
-        families = [
-            [t for t, _ in cfg["tracks"][:4]],  # Schwann (tibial nerve): 4 donors
-            [cfg["tracks"][4][0]],              # MO_gained
-            [cfg["tracks"][5][0]],              # OPC_gained
-        ]
-    for family in families:
+    # families = one entry per cell type; merging + stitching within a family
+    # makes stored spans match the browser's enhancer loci exactly
+    for cell_type, tracks in cfg["families"]:
         peaks = []
-        for track_id in family:
-            floor = dict(cfg["tracks"])[track_id]
+        for track_id, floor in tracks:
             peaks.extend(load_peaks(track_id, floor))
-        merged = merge(peaks)
+        merged = stitch(merge(peaks))
         kept = [p for p in merged if any(c == p[0] and s < p[2] and e > p[1] for c, s, e in wins)]
         regions.update(kept)
-        print(f"  {'+'.join(family)[:70]}: {len(merged)} merged, {len(kept)} within gene windows")
+        print(f"  {cell_type}: {len(merged)} loci, {len(kept)} within gene windows")
     print(f"{org}: {len(regions)} total unique regions")
 
     by_chrom = {}
