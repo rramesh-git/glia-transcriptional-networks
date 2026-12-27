@@ -181,8 +181,16 @@ function renderBrowser() {
   const dpr = window.devicePixelRatio || 1;
   const rowH = 96;
   const geneH = 52;
-  const topPad = 26;
-  const height = topPad + geneH + BROWSER.signals.length * rowH + 32;
+  const topPad = 6;
+  // label lane: every promoter/enhancer tag gets a uniform evenly-spaced slot
+  const visibleCount =
+    (d.promoters || []).filter((p) => p.end > ws && p.start < we).length +
+    (d.enhancers || []).filter((e) => e.end > ws && e.start < we).length;
+  const perRow = Math.max(6, Math.floor(cssWidth / 72));
+  const labelRows = Math.max(1, Math.ceil((visibleCount || 1) / perRow));
+  const laneH = labelRows * 12 + 6;
+  const laneBottom = topPad + laneH;
+  const height = topPad + laneH + geneH + BROWSER.signals.length * rowH + 32;
   canvas.width = cssWidth * dpr;
   canvas.height = height * dpr;
   canvas.style.height = height + "px";
@@ -217,15 +225,15 @@ function renderBrowser() {
     const bx1 = Math.min(x(b.end), W);
     if (bx1 <= bx0) return;
     ctx.fillStyle = b.kind === "promoter" ? "rgba(220,38,38,0.10)" : "rgba(120,120,130,0.12)";
-    ctx.fillRect(bx0, topPad, bx1 - bx0, height - topPad - 6);
+    ctx.fillRect(bx0, laneBottom, bx1 - bx0, height - laneBottom - 6);
     ctx.strokeStyle = b.color;
     ctx.globalAlpha = 0.55;
-    ctx.strokeRect(bx0 + 0.5, topPad + 0.5, bx1 - bx0 - 1, height - topPad - 7);
+    ctx.strokeRect(bx0 + 0.5, laneBottom + 0.5, bx1 - bx0 - 1, height - laneBottom - 7);
     ctx.globalAlpha = 1;
   });
 
   // gene model
-  const geneY = topPad + geneH / 2;
+  const geneY = laneBottom + geneH / 2;
   const g = d.gene;
 
   // gene direction arrow above the gene track
@@ -269,11 +277,11 @@ function renderBrowser() {
     ctx.fillRect(ex0, geneY - 5, ex1 - ex0, 10);
   });
   ctx.font = "600 11px system-ui, sans-serif";
-  ctx.fillText(`${g.name}  ${g.chrom}:${g.start.toLocaleString()}-${g.end.toLocaleString()} (${g.strand})`, 4, topPad + 12);
+  ctx.fillText(`${g.name}  ${g.chrom}:${g.start.toLocaleString()}-${g.end.toLocaleString()} (${g.strand})`, 4, geneY + 18);
 
   // signal tracks
   BROWSER.signals.forEach((sig, i) => {
-    const yTop = topPad + geneH + i * rowH;
+    const yTop = laneBottom + geneH + i * rowH;
     const yBase = yTop + rowH - 18;
     const plotH = rowH - 34;
     const color = MARK_COLORS[sig.meta.mark] || "#4363d8";
@@ -336,22 +344,33 @@ function renderBrowser() {
   }
   ctx.textAlign = "left";
 
-  // band labels (last, so they sit on top), with per-row collision guard
+  // label track: tags at uniform even spacing in a dedicated lane above the
+  // gene model, each connected to its region by a leader line (no tag dropped)
   ctx.font = "600 10px system-ui, sans-serif";
-  const lastXByRow = [-999, -999, -999];
-  bands.slice(0, 12).forEach((b, i) => {
-    const bx = (Math.max(x(b.start), 0) + Math.min(x(b.end), W)) / 2;
-    const row = i % 3;
-    const y = 8 + row * 12;
-    if (bx - lastXByRow[row] < 34) {
-      return; // label would collide on this row; the legend still lists it
-    }
-    lastXByRow[row] = bx;
-    ctx.fillStyle = b.color;
-    ctx.textAlign = "center";
-    ctx.fillText(b.kind === "promoter" ? "promoter" : b.tag, bx, y);
-    ctx.textAlign = "left";
-  });
+  bands
+    .filter((b) => b.end > ws && b.start < we)
+    .forEach((b, i) => {
+      const row = Math.floor(i / perRow);
+      const col = i % perRow;
+      const slotW = W / perRow;
+      const cx = (col + 0.5) * slotW;
+      const ty = topPad + row * 12 + 9;
+      const tag = b.kind === "promoter" ? "promoter" : b.tag;
+      ctx.fillStyle = b.color;
+      ctx.textAlign = "center";
+      ctx.fillText(tag, cx, ty);
+      ctx.textAlign = "left";
+      const bandCx = (Math.max(x(b.start), 0) + Math.min(x(b.end), W)) / 2;
+      ctx.strokeStyle = b.color;
+      ctx.globalAlpha = 0.5;
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(cx, ty + 2);
+      ctx.lineTo(cx, laneBottom - 1);
+      ctx.lineTo(bandCx, laneBottom - 1);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    });
 
   // legend: aggregation disclosure and data-limitation notes first, then chips
   const agg = d.aggregation || {};
