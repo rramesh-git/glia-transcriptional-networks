@@ -182,13 +182,7 @@ function renderBrowser() {
   const rowH = 96;
   const geneH = 52;
   const topPad = 6;
-  // label lane: every promoter/enhancer tag gets a uniform evenly-spaced slot
-  const visibleCount =
-    (d.promoters || []).filter((p) => p.end > ws && p.start < we).length +
-    (d.enhancers || []).filter((e) => e.end > ws && e.start < we).length;
-  const perRow = Math.max(6, Math.floor(cssWidth / 72));
-  const labelRows = Math.max(1, Math.ceil((visibleCount || 1) / perRow));
-  const laneH = labelRows * 12 + 6;
+  const laneH = 16; // single-level label row above the gene track
   const laneBottom = topPad + laneH;
   const height = topPad + laneH + geneH + BROWSER.signals.length * rowH + 32;
   canvas.width = cssWidth * dpr;
@@ -236,33 +230,6 @@ function renderBrowser() {
   const geneY = laneBottom + geneH / 2;
   const g = d.gene;
 
-  // gene direction arrow above the gene track
-  const arrowY = geneY - 16;
-  const gx0 = Math.max(x(g.start), 2);
-  const gx1 = Math.min(x(g.end), W - 2);
-  if (gx1 - gx0 > 24) {
-    ctx.strokeStyle = muted;
-    ctx.fillStyle = muted;
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(gx0, arrowY);
-    ctx.lineTo(gx1, arrowY);
-    ctx.stroke();
-    const head = 7;
-    const tip = g.strand === "-" ? gx0 : gx1;
-    const dir = g.strand === "-" ? -1 : 1;
-    ctx.beginPath();
-    ctx.moveTo(tip, arrowY);
-    ctx.lineTo(tip - dir * head, arrowY - 4);
-    ctx.lineTo(tip - dir * head, arrowY + 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.font = "10px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(g.strand === "-" ? "3\u2032 \u2190 5\u2032" : "5\u2032 \u2192 3\u2032", (gx0 + gx1) / 2, arrowY - 6);
-    ctx.textAlign = "left";
-  }
-
   ctx.strokeStyle = text;
   ctx.fillStyle = text;
   ctx.lineWidth = 1;
@@ -275,6 +242,29 @@ function renderBrowser() {
     const ex1 = Math.min(x(e), W);
     if (ex1 <= ex0) return;
     ctx.fillRect(ex0, geneY - 5, ex1 - ex0, 10);
+  });
+
+  // UCSC-style gene direction: chevrons along the introns
+  const dir = g.strand === "-" ? -1 : 1;
+  const gaps = [];
+  let prevExon = g.start;
+  (d.exons || []).forEach(([s, e]) => {
+    if (s > prevExon) gaps.push([prevExon, s]);
+    prevExon = Math.max(prevExon, e);
+  });
+  if (g.end > prevExon) gaps.push([prevExon, g.end]);
+  ctx.strokeStyle = text;
+  ctx.lineWidth = 1;
+  gaps.forEach(([gs, ge]) => {
+    const a = Math.max(x(gs), 0) + 13;
+    const b = Math.min(x(ge), W) - 9;
+    for (let cx = a; cx <= b; cx += 34) {
+      ctx.beginPath();
+      ctx.moveTo(cx - dir * 3.5, geneY - 3);
+      ctx.lineTo(cx + dir * 3.5, geneY);
+      ctx.lineTo(cx - dir * 3.5, geneY + 3);
+      ctx.stroke();
+    }
   });
   ctx.font = "600 11px system-ui, sans-serif";
   ctx.fillText(`${g.name}  ${g.chrom}:${g.start.toLocaleString()}-${g.end.toLocaleString()} (${g.strand})`, 4, geneY + 18);
@@ -344,32 +334,17 @@ function renderBrowser() {
   }
   ctx.textAlign = "left";
 
-  // label track: tags at uniform even spacing in a dedicated lane above the
-  // gene model, each connected to its region by a leader line (no tag dropped)
+  // labels: one level, each tag at its region's genomic center
+  // (collisions are acceptable; positions track the regions)
   ctx.font = "600 10px system-ui, sans-serif";
   bands
     .filter((b) => b.end > ws && b.start < we)
-    .forEach((b, i) => {
-      const row = Math.floor(i / perRow);
-      const col = i % perRow;
-      const slotW = W / perRow;
-      const cx = (col + 0.5) * slotW;
-      const ty = topPad + row * 12 + 9;
-      const tag = b.kind === "promoter" ? "promoter" : b.tag;
+    .forEach((b) => {
+      const cx = (Math.max(x(b.start), 0) + Math.min(x(b.end), W)) / 2;
       ctx.fillStyle = b.color;
       ctx.textAlign = "center";
-      ctx.fillText(tag, cx, ty);
+      ctx.fillText(b.kind === "promoter" ? "promoter" : b.tag, cx, topPad + 11);
       ctx.textAlign = "left";
-      const bandCx = (Math.max(x(b.start), 0) + Math.min(x(b.end), W)) / 2;
-      ctx.strokeStyle = b.color;
-      ctx.globalAlpha = 0.5;
-      ctx.lineWidth = 0.8;
-      ctx.beginPath();
-      ctx.moveTo(cx, ty + 2);
-      ctx.lineTo(cx, laneBottom - 1);
-      ctx.lineTo(bandCx, laneBottom - 1);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
     });
 
   // legend: aggregation disclosure and data-limitation notes first, then chips
