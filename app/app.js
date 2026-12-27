@@ -616,4 +616,10 @@ async function initQC() {
   } catch (e) {
     setOnline(false, e.message);
   }
+  // initialize whichever tab is visible on load (the default tab gets no click)
+  const first = tabs.find((t) => !$(`#tab-${t}`).hidden);
+  if (first && !loaded[first]) {
+    loaded[first] = true;
+    initTab(first);
+  }
 })();
