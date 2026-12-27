@@ -199,8 +199,8 @@ fn track_meta(track_id: &str) -> Option<Value> {
 // Schwann cells (sciatic nerve), mature oligodendrocytes (rat mOL + human
 // MO-gained), and the human Schwann counterpart (tibial nerve).
 const CELL_TYPES: [(&str, &[&str]); 2] = [
-    ("rat", &["Schwann cells (sciatic nerve)", "mature oligodendrocytes"]),
-    ("human", &["Schwann cells (tibial nerve)", "mature oligodendrocytes"]),
+    ("rat", &["Schwann cells (sciatic nerve)", "mature oligodendrocytes (cortex, cultured)"]),
+    ("human", &["Schwann cells (tibial nerve)", "mature oligodendrocytes (DLPFC)"]),
 ];
 
 fn track_cell_type(dataset: &str, condition: &str) -> Option<&'static str> {
@@ -208,7 +208,7 @@ fn track_cell_type(dataset: &str, condition: &str) -> Option<&'static str> {
         "rat_sc" => Some("Schwann cells (sciatic nerve)"),
         "rat_ol" => {
             if condition == "mOL" {
-                Some("mature oligodendrocytes")
+                Some("mature oligodendrocytes (cortex, cultured)")
             } else {
                 None // OPC/iOL excluded from the current narrowing
             }
@@ -216,7 +216,7 @@ fn track_cell_type(dataset: &str, condition: &str) -> Option<&'static str> {
         "human_tn" => Some("Schwann cells (tibial nerve)"),
         "human_ol" => {
             if condition == "MO_gained" {
-                Some("mature oligodendrocytes")
+                Some("mature oligodendrocytes (DLPFC)")
             } else {
                 None // consensus (OPC+MO) stays out of the cell-type views
             }
