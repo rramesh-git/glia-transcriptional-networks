@@ -195,8 +195,50 @@ fn track_meta(track_id: &str) -> Option<Value> {
 // handlers
 // ---------------------------------------------------------------------------
 
+// Cell-type taxonomy (user-narrowed 2026-12-26): Schwann cells (sciatic nerve)
+// and mature oligodendrocytes; human tibial nerve is the Schwann counterpart.
+const CELL_TYPES: [(&str, &[&str]); 2] = [
+    ("rat", &["Schwann cells (sciatic nerve)", "mature oligodendrocytes"]),
+    ("human", &["Schwann cells (tibial nerve)"]),
+];
+
+fn track_cell_type(dataset: &str, condition: &str) -> Option<&'static str> {
+    match dataset {
+        "rat_sc" => Some("Schwann cells (sciatic nerve)"),
+        "rat_ol" => {
+            if condition == "mOL" {
+                Some("mature oligodendrocytes")
+            } else {
+                None // OPC/iOL excluded from the current narrowing
+            }
+        }
+        "human_tn" => Some("Schwann cells (tibial nerve)"),
+        _ => None,
+    }
+}
+
+// MACS2 significance floors per dataset family. human_tn: narrowPeak score is
+// -log10(q)*10, so 13 = q <= 0.05 (true MACS2 significance). rat_sc: the
+// Svaren-lab beds carry magnitude scores; 100 is a light junk floor. rat_ol
+// (Yu 2013) publishes score-less regions: all are kept and ranked by length.
+fn score_floor(dataset: &str) -> Option<f64> {
+    match dataset {
+        "human_tn" => Some(13.0),
+        "rat_sc" => Some(100.0),
+        _ => None,
+    }
+}
+
 pub async fn browser_catalog() -> Json<Value> {
-    Json(browser_manifest())
+    let mut manifest = browser_manifest();
+    if manifest.get("cell_types").is_none() {
+        let mut map = serde_json::Map::new();
+        for (organism, list) in CELL_TYPES {
+            map.insert(organism.to_string(), json!(list));
+        }
+        manifest["cell_types"] = Value::Object(map);
+    }
+    Json(manifest)
 }
 
 pub async fn browser_gene(
@@ -205,9 +247,20 @@ pub async fn browser_gene(
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let organism = p.get("organism").cloned().unwrap_or_default();
     let gene = p.get("gene").cloned().unwrap_or_default();
+    let cell_type = p.get("cell_type").cloned().unwrap_or_default();
     if gene.is_empty() {
         return Err((StatusCode::BAD_REQUEST, "gene is required".into()));
     }
+    // default to the first cell type for the organism when unspecified
+    let cell_type = if cell_type.is_empty() {
+        CELL_TYPES
+            .iter()
+            .find(|(o, _)| *o == organism)
+            .map(|(_, list)| list[0].to_string())
+            .unwrap_or_default()
+    } else {
+        cell_type
+    };
     let rows = genes(&organism);
     let lower = gene.to_lowercase();
     let g = rows
@@ -223,22 +276,18 @@ pub async fn browser_gene(
         })
         .ok_or_else(|| (StatusCode::NOT_FOUND, format!("gene not found: {}", gene)))?;
 
-    let window_start = g.start.saturating_sub(10_000);
-    let window_end = g.end + 10_000;
-    let exon_map = exons(&organism);
-    let exon_list: Vec<(u64, u64)> = exon_map
-        .get(&g.gene_id)
-        .map(|m| m.exons.clone())
-        .unwrap_or_default();
-
-    // promoter: TSS +/- 2kb with H3K4me3 peak support
+    // promoter: TSS +/- 2kb with H3K4me3 peak support in the selected cell type
     let tss = if g.strand == "-" { g.end } else { g.start };
     let prom_lo = tss.saturating_sub(2_000);
     let prom_hi = tss + 2_000;
 
+    // enhancer search window: cis range around the gene
+    let search_lo = g.start.saturating_sub(50_000);
+    let search_hi = g.end + 50_000;
+
     let mut promoters: Vec<Value> = Vec::new();
-    let mut enhancers: Vec<Value> = Vec::new();
-    let mut enhancer_count = 0usize;
+    let mut enhancer_pool: Vec<(u64, u64, f64, String, String, bool)> = Vec::new();
+    // (start, end, rank_score, track, condition, has_score)
 
     let tracks = crate::manifest_tracks()
         .get("tracks")
@@ -246,16 +295,18 @@ pub async fn browser_gene(
         .cloned()
         .unwrap_or_default();
     for t in tracks.iter() {
-        let organism_ok = t.get("dataset").and_then(|v| v.as_str()).map(|d| {
-            (organism == "rat" && d.starts_with("rat_")) || (organism == "human" && d.starts_with("human_"))
-        }).unwrap_or(false);
+        let dataset = t.get("dataset").and_then(|v| v.as_str()).unwrap_or("");
+        let condition = t.get("condition").and_then(|v| v.as_str()).unwrap_or("");
         let is_peaks = t.get("kind").and_then(|v| v.as_str()) == Some("peaks");
-        if !organism_ok || !is_peaks {
+        if !is_peaks {
+            continue;
+        }
+        if track_cell_type(dataset, condition) != Some(cell_type.as_str()) {
             continue;
         }
         let mark = t.get("mark").and_then(|v| v.as_str()).unwrap_or("");
         let tid = t.get("id").and_then(|v| v.as_str()).unwrap_or("");
-        let condition = t.get("condition").and_then(|v| v.as_str()).unwrap_or("");
+        let floor = score_floor(dataset);
         let Ok(set) = state.peaks(tid) else {
             continue;
         };
@@ -268,24 +319,85 @@ pub async fn browser_gene(
             }
         } else if mark == "H3K27ac" {
             for r in set.iter() {
-                if r.chrom != g.chrom || r.start >= window_end || r.end <= window_start {
+                if r.chrom != g.chrom || r.start >= search_hi || r.end <= search_lo {
                     continue;
                 }
                 let in_promoter = r.start < prom_hi && r.end > prom_lo;
                 if in_promoter {
                     continue;
                 }
-                enhancer_count += 1;
-                if enhancers.len() < 60 {
-                    enhancers.push(json!({
-                        "chrom": g.chrom, "start": r.start, "end": r.end,
-                        "label": format!("active enhancer (H3K27ac) #{}", enhancer_count),
-                        "track": tid, "condition": condition,
-                    }));
+                let score = r.score;
+                if let Some(min) = floor {
+                    if score < min {
+                        continue; // below MACS2 significance (or junk floor)
+                    }
                 }
+                // rank score: MACS2 score where available, else region length
+                let (rank, has_score) = match floor {
+                    Some(_) => (score, true),
+                    None => (((r.end - r.start) as f64), false),
+                };
+                enhancer_pool.push((r.start, r.end, rank, tid.to_string(), condition.to_string(), has_score));
             }
         }
     }
+
+    // dedupe overlapping peaks across conditions/tracks (same locus called in
+    // sham + injury is one enhancer): merge by span, keep the max rank
+    enhancer_pool.sort_by_key(|e| (e.0, e.1));
+    let mut merged: Vec<(u64, u64, f64, String, String, bool)> = Vec::new();
+    for e in enhancer_pool {
+        if let Some(last) = merged.last_mut() {
+            if e.0 < last.1 {
+                // overlaps the previous merged region: extend and keep the max
+                if e.1 > last.1 {
+                    last.1 = e.1;
+                }
+                if e.2 > last.2 {
+                    last.2 = e.2;
+                    last.3 = e.3;
+                    last.4 = e.4;
+                }
+                continue;
+            }
+        }
+        merged.push(e);
+    }
+
+    // top five enhancer regions by rank score
+    let mut top: Vec<(u64, u64, f64, String, String, bool)> =
+        merged.iter().cloned().collect();
+    top.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+    top.truncate(5);
+
+    // view window: gene +/- 10kb union the top enhancer extents (+2kb pad)
+    let mut window_start = g.start.saturating_sub(10_000);
+    let mut window_end = g.end + 10_000;
+    for e in &top {
+        window_start = window_start.min(e.0.saturating_sub(2_000));
+        window_end = window_end.max(e.1 + 2_000);
+    }
+
+    let exon_map = exons(&organism);
+    let exon_list: Vec<(u64, u64)> = exon_map
+        .get(&g.gene_id)
+        .map(|m| m.exons.clone())
+        .unwrap_or_default();
+
+    top.sort_by_key(|e| e.0); // genomic order for labeling
+    let enhancers: Vec<Value> = top
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            json!({
+                "chrom": g.chrom, "start": e.0, "end": e.1,
+                "label": format!("active enhancer (H3K27ac) #{}", i + 1),
+                "score": e.2, "track": e.3, "condition": e.4,
+                "rank_basis": if e.5 { "MACS2 peak score" } else { "peak length (scoreless Yu 2013 regions)" },
+            })
+        })
+        .collect();
+    let enhancers_total = merged.len();
 
     let signal_tracks: Vec<Value> = browser_manifest()
         .get("signal_tracks")
@@ -293,7 +405,10 @@ pub async fn browser_gene(
         .cloned()
         .unwrap_or_default()
         .into_iter()
-        .filter(|t| t.get("organism").and_then(|v| v.as_str()) == Some(organism.as_str()))
+        .filter(|t| {
+            t.get("organism").and_then(|v| v.as_str()) == Some(organism.as_str())
+                && t.get("cell_type").and_then(|v| v.as_str()) == Some(cell_type.as_str())
+        })
         .collect();
 
     Ok(Json(json!({
@@ -301,12 +416,14 @@ pub async fn browser_gene(
             "gene_id": g.gene_id, "name": g.name, "chrom": g.chrom,
             "start": g.start, "end": g.end, "strand": g.strand,
         },
+        "cell_type": cell_type,
         "window": {"start": window_start, "end": window_end},
         "exons": exon_list,
         "promoters": promoters,
         "enhancers": enhancers,
-        "enhancers_total": enhancer_count,
+        "enhancers_total": enhancers_total,
         "tracks": signal_tracks,
+        "method": "enhancers = MACS2-called H3K27ac peaks of the selected cell type within 50kb of the gene, promoter-overlapping regions excluded, overlapping calls merged across conditions, top 5 by peak score (region length for scoreless Yu 2013 data); view spans the gene +/-10kb union the top enhancers",
     })))
 }
 

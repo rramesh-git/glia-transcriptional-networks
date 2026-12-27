@@ -60,23 +60,27 @@ async function initBrowser() {
   try {
     const d = await jget("/api/browser/catalog");
     setOnline(true);
-    fillCellTypes(d.signal_tracks || []);
+    BROWSER.catalog = d.signal_tracks || [];
+    BROWSER.cellTypes = d.cell_types || {};
+    fillCellTypes();
   } catch (e) {
     setOnline(false, e.message);
     return;
   }
-  $("#browser-organism").addEventListener("change", () => fillCellTypes(BROWSER.catalog));
+  $("#browser-organism").addEventListener("change", fillCellTypes);
   $("#browser-go").addEventListener("click", loadBrowser);
   $("#browser-gene").addEventListener("keydown", (e) => e.key === "Enter" && loadBrowser());
   $("#browser-canvas").addEventListener("click", browserClick);
 }
 
-function fillCellTypes(tracks) {
-  BROWSER.catalog = tracks;
+function fillCellTypes() {
   const org = $("#browser-organism").value;
-  const cellTypes = [...new Set(tracks.filter((t) => t.organism === org).map((t) => t.cell_type))];
+  let cellTypes = (BROWSER.cellTypes && BROWSER.cellTypes[org]) || [];
   if (!cellTypes.length) {
-    $("#browser-celltype").innerHTML = '<option value="">(no signal tracks yet)</option>';
+    cellTypes = [...new Set(BROWSER.catalog.filter((t) => t.organism === org).map((t) => t.cell_type))];
+  }
+  if (!cellTypes.length) {
+    $("#browser-celltype").innerHTML = '<option value="">(no cell types yet)</option>';
     return;
   }
   $("#browser-celltype").innerHTML = cellTypes.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
@@ -91,13 +95,16 @@ async function loadBrowser() {
   if (!gene) return;
   let d;
   try {
-    d = await jget(`/api/browser/gene?gene=${encodeURIComponent(gene)}&organism=${organism}`);
+    d = await jget(
+      `/api/browser/gene?gene=${encodeURIComponent(gene)}&organism=${organism}` +
+        `&cell_type=${encodeURIComponent(cellType)}`
+    );
     setOnline(true);
   } catch (e) {
     $("#browser-error").textContent = "Gene not found in " + organism + ": " + gene;
     return;
   }
-  const tracks = (d.tracks || []).filter((t) => t.cell_type === cellType);
+  const tracks = d.tracks || [];
   const signals = (await Promise.all(
     tracks.map(async (t) => {
       try {
@@ -124,7 +131,7 @@ function renderBrowser() {
   const rowH = 96;
   const geneH = 52;
   const topPad = 26;
-  const height = topPad + geneH + BROWSER.signals.length * rowH + 14;
+  const height = topPad + geneH + BROWSER.signals.length * rowH + 32;
   canvas.width = cssWidth * dpr;
   canvas.height = height * dpr;
   canvas.style.height = height + "px";
@@ -171,6 +178,34 @@ function renderBrowser() {
   // gene model
   const geneY = topPad + geneH / 2;
   const g = d.gene;
+
+  // gene direction arrow above the gene track
+  const arrowY = geneY - 16;
+  const gx0 = Math.max(x(g.start), 2);
+  const gx1 = Math.min(x(g.end), W - 2);
+  if (gx1 - gx0 > 24) {
+    ctx.strokeStyle = muted;
+    ctx.fillStyle = muted;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(gx0, arrowY);
+    ctx.lineTo(gx1, arrowY);
+    ctx.stroke();
+    const head = 7;
+    const tip = g.strand === "-" ? gx0 : gx1;
+    const dir = g.strand === "-" ? -1 : 1;
+    ctx.beginPath();
+    ctx.moveTo(tip, arrowY);
+    ctx.lineTo(tip - dir * head, arrowY - 4);
+    ctx.lineTo(tip - dir * head, arrowY + 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.font = "10px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(g.strand === "-" ? "3\u2032 \u2190 5\u2032" : "5\u2032 \u2192 3\u2032", (gx0 + gx1) / 2, arrowY - 6);
+    ctx.textAlign = "left";
+  }
+
   ctx.strokeStyle = text;
   ctx.fillStyle = text;
   ctx.lineWidth = 1;
@@ -224,13 +259,33 @@ function renderBrowser() {
     ctx.fillText("max " + sig.max.toFixed(2), W - 70, yTop + 12);
   });
 
-  // coordinate ruler
+  // kilobase scale along the bottom
+  const scaleY = height - 14;
+  const span = we - ws;
+  const rawStep = span / 6;
+  const pow = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const nice = [1, 2, 5, 10].map((m) => m * pow).find((s) => s >= rawStep) || 10 * pow;
+  ctx.strokeStyle = muted;
   ctx.fillStyle = muted;
+  ctx.lineWidth = 1;
   ctx.font = "10px system-ui, sans-serif";
-  [ws, (ws + we) / 2, we].forEach((pos) => {
+  ctx.beginPath();
+  ctx.moveTo(0, scaleY + 0.5);
+  ctx.lineTo(W, scaleY + 0.5);
+  ctx.stroke();
+  const firstTick = Math.ceil(ws / nice) * nice;
+  ctx.textAlign = "center";
+  for (let pos = firstTick; pos <= we; pos += nice) {
     const bx = x(pos);
-    ctx.fillText(Math.round(pos / 1000) + " kb", Math.min(Math.max(bx - 18, 2), W - 44), height - 3);
-  });
+    if (bx < 12 || bx > W - 12) continue;
+    ctx.beginPath();
+    ctx.moveTo(bx, scaleY);
+    ctx.lineTo(bx, scaleY - 5);
+    ctx.stroke();
+    const kb = Math.round(pos / 1000);
+    ctx.fillText(kb >= 1000 ? (kb / 1000) + "Mb" : kb + "kb", bx, scaleY + 11);
+  }
+  ctx.textAlign = "left";
 
   // band labels (last, so they sit on top), with per-row collision guard
   ctx.font = "600 10px system-ui, sans-serif";

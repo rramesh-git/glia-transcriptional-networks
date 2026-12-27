@@ -117,7 +117,7 @@ def convert(mark, donor_bgs, donors):
     print(f"{mark}: {n_lines} lines streamed, {total} runs, vmax={vmax:.2f} -> {os.path.basename(out)}", flush=True)
     return {
         "id": track_id, "kind": "signal", "mark": mark, "organism": "human",
-        "cell_type": "Schwann (tibial nerve)", "condition": f"pooled donors ({', '.join(donors)})",
+        "cell_type": "Schwann cells (tibial nerve)", "condition": f"pooled donors ({', '.join(donors)})",
         "series": "ENCODE (pooled)", "format": "sigbin",
         "path": f"derived/signal/{track_id}.sigbin",
         "lifted_from": "hg19 donors lifted to GRCh38 where needed",

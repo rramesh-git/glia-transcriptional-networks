@@ -33,17 +33,17 @@ CHAIN_RN5 = ROOT / "data/raw/ref/rn5ToRn6.over.chain.gz"
 
 SOURCES = [
     # track_id, mark, organism, cell_type, condition, path, source_build, series, lifted_from
-    ("rat_sc__H3K27ac__sham__signal", "H3K27ac", "rat", "Schwann (sciatic nerve)", "sham",
+    ("rat_sc__H3K27ac__sham__signal", "H3K27ac", "rat", "Schwann cells (sciatic nerve)", "sham",
      "data/raw/rat_sc/GSE63103_Sham_K27Ac.ucsc.bedGraph.gz", "rn5", "GSE63103", "rn5 (Svaren lab)"),
-    ("rat_sc__H3K27ac__injury__signal", "H3K27ac", "rat", "Schwann (sciatic nerve)", "injury",
+    ("rat_sc__H3K27ac__injury__signal", "H3K27ac", "rat", "Schwann cells (sciatic nerve)", "injury",
      "data/raw/rat_sc/GSE63103_Injury_K27Ac.ucsc.bedGraph.gz", "rn5", "GSE63103", "rn5 (Svaren lab)"),
-    ("rat_sc__H3K27ac__sham_secondary__signal", "H3K27ac", "rat", "Schwann (sciatic nerve)", "sham (P15 secondary)",
+    ("rat_sc__H3K27ac__sham_secondary__signal", "H3K27ac", "rat", "Schwann cells (sciatic nerve)", "sham (P15 secondary)",
      "data/raw/rat_sc/GSE64971_H3K27ac_P15_sciatic_nerve.ucsc.bedGraph.gz", "rn5", "GSE64971", "rn5 (Svaren lab)"),
-    ("rat_sc__H3K27me3__sham__signal", "H3K27me3", "rat", "Schwann (sciatic nerve)", "sham",
+    ("rat_sc__H3K27me3__sham__signal", "H3K27me3", "rat", "Schwann cells (sciatic nerve)", "sham",
      "data/raw/rat_sc/GSE84265_Combined_K27Me3.ucsc.bedGraph.gz", "rn5", "GSE84265", "rn5"),
-    ("rat_sc__H3K4me3__sham__signal", "H3K4me3", "rat", "Schwann (sciatic nerve)", "sham",
+    ("rat_sc__H3K4me3__sham__signal", "H3K4me3", "rat", "Schwann cells (sciatic nerve)", "sham",
      "data/raw/rat_sc/GSE84272_Combined_Sham_H3K4me3_TagDirectory.ucsc.bedGraph.gz", "rn5", "GSE84272", "rn5"),
-    ("rat_sc__H3K4me3__injury__signal", "H3K4me3", "rat", "Schwann (sciatic nerve)", "injury",
+    ("rat_sc__H3K4me3__injury__signal", "H3K4me3", "rat", "Schwann cells (sciatic nerve)", "injury",
      "data/raw/rat_sc/GSE84272_Combined_Cut_H3K4me3_TagDirectory.ucsc.bedGraph.gz", "rn5", "GSE84272", "rn5"),
     ("rat_ol__H3K27me3__iOL__signal", "H3K27me3", "rat", "OL lineage", "iOL (DMSO)",
      "data/raw/rat_ol/GSM7398489_DMSO_H3K27me3_S6_0-280.wig.gz", "rn5", "GSE232956", "rn5"),
