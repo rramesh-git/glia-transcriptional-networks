@@ -69,8 +69,55 @@ async function initBrowser() {
   }
   $("#browser-organism").addEventListener("change", fillCellTypes);
   $("#browser-go").addEventListener("click", loadBrowser);
+  $("#browser-reset").addEventListener("click", resetView);
   $("#browser-gene").addEventListener("keydown", (e) => e.key === "Enter" && loadBrowser());
   $("#browser-canvas").addEventListener("click", browserClick);
+  $("#browser-legend").addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (!chip || !BROWSER.bands) return;
+    const band = BROWSER.bands.find(
+      (b) => (b.kind === "promoter" ? "promoter" : b.tag) === chip.dataset.band
+    );
+    if (band) zoomToBand(band);
+  });
+}
+
+async function fetchSignalsForWindow(start, end) {
+  const d = BROWSER.data;
+  const tracks = d.tracks || [];
+  return (await Promise.all(
+    tracks.map(async (t) => {
+      try {
+        const s = await jget(
+          `/api/browser/signal?track=${encodeURIComponent(t.id)}&chrom=${encodeURIComponent(d.gene.chrom)}` +
+            `&start=${start}&end=${end}&bins=700`
+        );
+        return { meta: t, values: s.values, max: s.max || 0 };
+      } catch (e) {
+        return null;
+      }
+    })
+  )).filter(Boolean);
+}
+
+async function zoomToBand(band) {
+  const d = BROWSER.data;
+  if (!d) return;
+  const center = (band.start + band.end) / 2;
+  const half = Math.max((band.end - band.start) * 3, 3000);
+  const start = Math.max(Math.floor(center - half), 0);
+  const end = Math.ceil(center + half);
+  BROWSER.zoom = { start, end, band: band.kind === "promoter" ? "promoter" : band.tag };
+  BROWSER.signals = await fetchSignalsForWindow(start, end);
+  renderBrowser();
+}
+
+async function resetView() {
+  const d = BROWSER.data;
+  if (!d || !BROWSER.zoom) return;
+  BROWSER.zoom = null;
+  BROWSER.signals = await fetchSignalsForWindow(d.window.start, d.window.end);
+  renderBrowser();
 }
 
 function fillCellTypes() {
@@ -119,12 +166,16 @@ async function loadBrowser() {
     })
   )).filter(Boolean);
   BROWSER.data = d;
+  BROWSER.zoom = null;
   BROWSER.signals = signals;
   renderBrowser();
 }
 
 function renderBrowser() {
   const d = BROWSER.data;
+  const view = BROWSER.zoom || d.window;
+  const ws = view.start;
+  const we = view.end;
   const canvas = $("#browser-canvas");
   const cssWidth = Math.max(canvas.parentElement.clientWidth - 2, 320);
   const dpr = window.devicePixelRatio || 1;
@@ -143,8 +194,6 @@ function renderBrowser() {
   const border = style.getPropertyValue("--border").trim() || "#e4e4e7";
   const text = style.getPropertyValue("--text").trim() || "#18181b";
   const W = cssWidth;
-  const ws = d.window.start;
-  const we = d.window.end;
   const x = (g) => ((g - ws) / (we - ws)) * W;
 
   ctx.clearRect(0, 0, W, height);
@@ -312,7 +361,11 @@ function renderBrowser() {
   const limNote = (d.limitations || []).length
     ? `<span class="agg-note limit">${esc(d.limitations.join(" · "))}</span>`
     : "";
+  const zoomNote = BROWSER.zoom
+    ? `<span class="agg-note">zoomed to ${BROWSER.zoom.band} (${((we - ws) / 1000).toFixed(1)}kb); press Reset view to zoom out</span>`
+    : "";
   $("#browser-legend").innerHTML =
+    zoomNote +
     aggNote +
     limNote +
     bands
@@ -322,14 +375,16 @@ function renderBrowser() {
       })
       .join("");
   BROWSER.bands = bands;
+  $("#browser-reset").hidden = !BROWSER.zoom;
 }
 
 function browserClick(ev) {
   const d = BROWSER.data;
   if (!d || !BROWSER.bands) return;
+  const view = BROWSER.zoom || d.window;
   const canvas = $("#browser-canvas");
   const rect = canvas.getBoundingClientRect();
-  const gx = ((ev.clientX - rect.left) / rect.width) * (d.window.end - d.window.start) + d.window.start;
+  const gx = ((ev.clientX - rect.left) / rect.width) * (view.end - view.start) + view.start;
   const hit = BROWSER.bands.find((b) => gx >= b.start && gx <= b.end);
   const detail = $("#browser-detail");
   if (!hit) {
