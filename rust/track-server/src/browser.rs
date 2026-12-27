@@ -297,9 +297,9 @@ pub async fn browser_gene(
     let prom_lo = tss.saturating_sub(2_000);
     let prom_hi = tss + 2_000;
 
-    // enhancer search window: cis range around the gene
-    let search_lo = g.start.saturating_sub(50_000);
-    let search_hi = g.end + 50_000;
+    // enhancer search window: cis range around the gene (250kb, disclosed)
+    let search_lo = g.start.saturating_sub(250_000);
+    let search_hi = g.end + 250_000;
 
     let mut promoters: Vec<Value> = Vec::new();
     // (start, end, rank, track, contributing conditions, has_score)
@@ -400,16 +400,16 @@ pub async fn browser_gene(
     }
 
     // selection: ALL intragenic enhancers (overlapping the gene body) plus the
-    // top five non-intragenic enhancers by rank score
-    let (mut intragenic, mut extragenic): (Vec<_>, Vec<_>) = merged
+    // top five INTERGENIC enhancers by rank score
+    let (mut intragenic, mut intergenic): (Vec<_>, Vec<_>) = merged
         .into_iter()
         .partition(|e| e.0 < g.end && e.1 > g.start);
-    extragenic.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
-    extragenic.truncate(5);
+    intergenic.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+    intergenic.truncate(5);
     let intragenic_total = intragenic.len();
-    let extragenic_total = extragenic.len();
+    let intergenic_total = intergenic.len();
     let mut selected = intragenic;
-    selected.extend(extragenic);
+    selected.extend(intergenic);
 
     // view window: gene +/- 10kb union the selected enhancer extents (+2kb pad)
     let mut window_start = g.start.saturating_sub(10_000);
@@ -437,7 +437,7 @@ pub async fn browser_gene(
                 (format!("intragenic enhancer (H3K27ac) #{}", intra_n), format!("I{}", intra_n))
             } else {
                 extra_n += 1;
-                (format!("active enhancer (H3K27ac) #{}", extra_n), format!("E{}", extra_n))
+                (format!("intergenic enhancer (H3K27ac) #{}", extra_n), format!("E{}", extra_n))
             };
             json!({
                 "chrom": g.chrom, "start": e.0, "end": e.1,
@@ -488,7 +488,7 @@ pub async fn browser_gene(
         "promoters": promoters,
         "enhancers": enhancers,
         "intragenic_total": intragenic_total,
-        "extragenic_selected": extragenic_total,
+        "intergenic_selected": intergenic_total,
         "aggregation": {
             "aggregated": aggregated,
             "conditions": aggregated_conditions,
@@ -500,7 +500,7 @@ pub async fn browser_gene(
         },
         "limitations": limitations,
         "tracks": signal_tracks,
-        "method": "enhancers = MACS2-called H3K27ac peaks of the selected cell type within 50kb of the gene, promoter-overlapping regions excluded, overlapping calls merged across conditions; ALL intragenic enhancers are shown plus the top 5 extragenic by peak score (region length for scoreless Yu 2013 data); the view spans the gene +/-10kb union the selected enhancers",
+        "method": "enhancers = MACS2-called H3K27ac peaks of the selected cell type within 250kb (cis) of the gene, promoter-overlapping regions excluded, overlapping calls merged across conditions; ALL intragenic enhancers are shown plus the top 5 intergenic by peak score (region length for scoreless Yu 2013 data); fewer than 5 intergenic enhancers means no further qualifying peak exists in the data within the search radius; the view spans the gene +/-10kb union the selected enhancers",
     })))
 }
 
