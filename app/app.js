@@ -304,13 +304,17 @@ function renderBrowser() {
     ctx.textAlign = "left";
   });
 
-  // legend: aggregation disclosure first, then chips
+  // legend: aggregation disclosure and data-limitation notes first, then chips
   const agg = d.aggregation || {};
   const aggNote = agg.aggregated
     ? `<span class="agg-note">H3K27ac peak sets aggregated: ${esc((agg.conditions || []).join(", "))}</span>`
     : "";
+  const limNote = (d.limitations || []).length
+    ? `<span class="agg-note limit">${esc(d.limitations.join(" · "))}</span>`
+    : "";
   $("#browser-legend").innerHTML =
     aggNote +
+    limNote +
     bands
       .map((b) => {
         const label = b.kind === "promoter" ? b.label : `${b.tag}: ${b.label}`;

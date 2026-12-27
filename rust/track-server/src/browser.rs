@@ -200,7 +200,7 @@ fn track_meta(track_id: &str) -> Option<Value> {
 // MO-gained), and the human Schwann counterpart (tibial nerve).
 const CELL_TYPES: [(&str, &[&str]); 2] = [
     ("rat", &["Schwann cells (sciatic nerve)", "mature oligodendrocytes (cortex, cultured)"]),
-    ("human", &["Schwann cells (tibial nerve)", "mature oligodendrocytes (DLPFC)"]),
+    ("human", &["Schwann cells (tibial nerve)", "mature oligodendrocytes (DLPFC)", "OPCs (DLPFC)"]),
 ];
 
 fn track_cell_type(dataset: &str, condition: &str) -> Option<&'static str> {
@@ -217,6 +217,8 @@ fn track_cell_type(dataset: &str, condition: &str) -> Option<&'static str> {
         "human_ol" => {
             if condition == "MO_gained" {
                 Some("mature oligodendrocytes (DLPFC)")
+            } else if condition == "OPC_gained" {
+                Some("OPCs (DLPFC)")
             } else {
                 None // consensus (OPC+MO) stays out of the cell-type views
             }
@@ -303,6 +305,7 @@ pub async fn browser_gene(
     // (start, end, rank, track, contributing conditions, has_score)
     let mut enhancer_pool: Vec<(u64, u64, f64, String, Vec<String>, bool)> = Vec::new();
     let mut aggregated_conditions: Vec<String> = Vec::new();
+    let mut has_k4me3_track = false;
 
     let tracks = crate::manifest_tracks()
         .get("tracks")
@@ -334,6 +337,7 @@ pub async fn browser_gene(
             continue;
         };
         if mark == "H3K4me3" {
+            has_k4me3_track = true;
             if set.iter().any(|r| r.chrom == g.chrom && r.start < prom_hi && r.end > prom_lo) {
                 promoters.push(json!({
                     "chrom": g.chrom, "start": prom_lo, "end": prom_hi,
@@ -458,7 +462,20 @@ pub async fn browser_gene(
         .collect();
 
     let aggregated = aggregated_conditions.len() > 1
-        || aggregated_conditions.iter().any(|c| c == "MO_gained" || c == "consensus");
+        || aggregated_conditions.iter().any(|c| c == "MO_gained" || c == "consensus" || c == "OPC_gained");
+
+    // limitation disclosures (data-availability gaps, not bugs)
+    let mut limitations: Vec<String> = Vec::new();
+    if !has_k4me3_track {
+        limitations.push(
+            "promoter not shown: no H3K4me3 data exists for this cell type (H3K27ac-only study), \
+             and promoter labeling requires H3K4me3 support at the TSS"
+                .to_string(),
+        );
+    }
+    if signal_tracks.is_empty() {
+        limitations.push("no continuous signal tracks for this cell type; enhancer labels come from peak calls alone".to_string());
+    }
 
     Ok(Json(json!({
         "gene": {
@@ -481,6 +498,7 @@ pub async fn browser_gene(
                 "single H3K27ac peak set; no aggregation"
             },
         },
+        "limitations": limitations,
         "tracks": signal_tracks,
         "method": "enhancers = MACS2-called H3K27ac peaks of the selected cell type within 50kb of the gene, promoter-overlapping regions excluded, overlapping calls merged across conditions; ALL intragenic enhancers are shown plus the top 5 extragenic by peak score (region length for scoreless Yu 2013 data); the view spans the gene +/-10kb union the selected enhancers",
     })))
