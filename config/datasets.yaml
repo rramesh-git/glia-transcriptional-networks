@@ -76,8 +76,9 @@ cell_types:
     OPCs and mature oligodendrocytes. All future data acquisition targets
     these lineages; public datasets only.
   available_now:
-    rat: [Schwann, sciatic nerve (sham vs injury), OPC, iOL, mOL]
-    human: [tibial-nerve Schwann (tissue-level), sorted OPC, sorted MO]
+    rat: [Schwann cells (sciatic nerve), mature oligodendrocytes (browser labels, 2026-12-26)]
+    human: [Schwann cells (tibial nerve) (pooled donors)]
+  note: browser display narrowed to these cell types for now; the full lineage list above remains the acquisition target.
 
 datasets:
 
