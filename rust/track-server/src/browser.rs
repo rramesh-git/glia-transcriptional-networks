@@ -195,11 +195,12 @@ fn track_meta(track_id: &str) -> Option<Value> {
 // handlers
 // ---------------------------------------------------------------------------
 
-// Cell-type taxonomy (user-narrowed 2026-12-26): Schwann cells (sciatic nerve)
-// and mature oligodendrocytes; human tibial nerve is the Schwann counterpart.
+// Cell-type taxonomy (user-narrowed 2026-12-26; human MO added 2026-12-27):
+// Schwann cells (sciatic nerve), mature oligodendrocytes (rat mOL + human
+// MO-gained), and the human Schwann counterpart (tibial nerve).
 const CELL_TYPES: [(&str, &[&str]); 2] = [
     ("rat", &["Schwann cells (sciatic nerve)", "mature oligodendrocytes"]),
-    ("human", &["Schwann cells (tibial nerve)"]),
+    ("human", &["Schwann cells (tibial nerve)", "mature oligodendrocytes"]),
 ];
 
 fn track_cell_type(dataset: &str, condition: &str) -> Option<&'static str> {
@@ -213,14 +214,22 @@ fn track_cell_type(dataset: &str, condition: &str) -> Option<&'static str> {
             }
         }
         "human_tn" => Some("Schwann cells (tibial nerve)"),
+        "human_ol" => {
+            if condition == "MO_gained" {
+                Some("mature oligodendrocytes")
+            } else {
+                None // consensus (OPC+MO) stays out of the cell-type views
+            }
+        }
         _ => None,
     }
 }
 
 // MACS2 significance floors per dataset family. human_tn: narrowPeak score is
 // -log10(q)*10, so 13 = q <= 0.05 (true MACS2 significance). rat_sc: the
-// Svaren-lab beds carry magnitude scores; 100 is a light junk floor. rat_ol
-// (Yu 2013) publishes score-less regions: all are kept and ranked by length.
+// Svaren-lab beds carry magnitude scores; 100 is a light junk floor.
+// rat_ol (Yu 2013) and human_ol (contrast-derived, already q-filtered) keep
+// all regions: no floor.
 fn score_floor(dataset: &str) -> Option<f64> {
     match dataset {
         "human_tn" => Some(13.0),
@@ -229,15 +238,20 @@ fn score_floor(dataset: &str) -> Option<f64> {
     }
 }
 
+// Whether the dataset's peak BEDs carry usable MACS2-style scores for ranking
+// (Yu 2013 rat_ol regions are scoreless and rank by region length instead).
+fn has_peak_scores(dataset: &str) -> bool {
+    dataset != "rat_ol"
+}
+
 pub async fn browser_catalog() -> Json<Value> {
+    // CELL_TYPES (in code) is authoritative; the manifest may carry a stale map
     let mut manifest = browser_manifest();
-    if manifest.get("cell_types").is_none() {
-        let mut map = serde_json::Map::new();
-        for (organism, list) in CELL_TYPES {
-            map.insert(organism.to_string(), json!(list));
-        }
-        manifest["cell_types"] = Value::Object(map);
+    let mut map = serde_json::Map::new();
+    for (organism, list) in CELL_TYPES {
+        map.insert(organism.to_string(), json!(list));
     }
+    manifest["cell_types"] = Value::Object(map);
     Json(manifest)
 }
 
@@ -286,8 +300,9 @@ pub async fn browser_gene(
     let search_hi = g.end + 50_000;
 
     let mut promoters: Vec<Value> = Vec::new();
-    let mut enhancer_pool: Vec<(u64, u64, f64, String, String, bool)> = Vec::new();
-    // (start, end, rank_score, track, condition, has_score)
+    // (start, end, rank, track, contributing conditions, has_score)
+    let mut enhancer_pool: Vec<(u64, u64, f64, String, Vec<String>, bool)> = Vec::new();
+    let mut aggregated_conditions: Vec<String> = Vec::new();
 
     let tracks = crate::manifest_tracks()
         .get("tracks")
@@ -301,12 +316,20 @@ pub async fn browser_gene(
         if !is_peaks {
             continue;
         }
+        // organism gate: cell-type strings are shared across organisms; never
+        // let human tracks contribute to rat queries or vice versa
+        let organism_ok = (organism == "rat" && dataset.starts_with("rat_"))
+            || (organism == "human" && dataset.starts_with("human_"));
+        if !organism_ok {
+            continue;
+        }
         if track_cell_type(dataset, condition) != Some(cell_type.as_str()) {
             continue;
         }
         let mark = t.get("mark").and_then(|v| v.as_str()).unwrap_or("");
         let tid = t.get("id").and_then(|v| v.as_str()).unwrap_or("");
         let floor = score_floor(dataset);
+        let scored = has_peak_scores(dataset);
         let Ok(set) = state.peaks(tid) else {
             continue;
         };
@@ -318,6 +341,9 @@ pub async fn browser_gene(
                 }));
             }
         } else if mark == "H3K27ac" {
+            if !aggregated_conditions.iter().any(|c| c == condition) {
+                aggregated_conditions.push(condition.to_string());
+            }
             for r in set.iter() {
                 if r.chrom != g.chrom || r.start >= search_hi || r.end <= search_lo {
                     continue;
@@ -332,31 +358,36 @@ pub async fn browser_gene(
                         continue; // below MACS2 significance (or junk floor)
                     }
                 }
-                // rank score: MACS2 score where available, else region length
-                let (rank, has_score) = match floor {
-                    Some(_) => (score, true),
-                    None => (((r.end - r.start) as f64), false),
+                // rank: MACS2 score where available, else region length
+                let (rank, has_score) = if scored {
+                    (score, true)
+                } else {
+                    (((r.end - r.start) as f64), false)
                 };
-                enhancer_pool.push((r.start, r.end, rank, tid.to_string(), condition.to_string(), has_score));
+                enhancer_pool.push((r.start, r.end, rank, tid.to_string(), vec![condition.to_string()], has_score));
             }
         }
     }
 
     // dedupe overlapping peaks across conditions/tracks (same locus called in
-    // sham + injury is one enhancer): merge by span, keep the max rank
+    // sham + injury is one enhancer): merge by span, keep the max rank and
+    // accumulate every contributing condition (aggregation provenance)
     enhancer_pool.sort_by_key(|e| (e.0, e.1));
-    let mut merged: Vec<(u64, u64, f64, String, String, bool)> = Vec::new();
+    let mut merged: Vec<(u64, u64, f64, String, Vec<String>, bool)> = Vec::new();
     for e in enhancer_pool {
         if let Some(last) = merged.last_mut() {
             if e.0 < last.1 {
-                // overlaps the previous merged region: extend and keep the max
                 if e.1 > last.1 {
                     last.1 = e.1;
                 }
                 if e.2 > last.2 {
                     last.2 = e.2;
                     last.3 = e.3;
-                    last.4 = e.4;
+                }
+                for c in &e.4 {
+                    if !last.4.contains(c) {
+                        last.4.push(c.clone());
+                    }
                 }
                 continue;
             }
@@ -364,16 +395,22 @@ pub async fn browser_gene(
         merged.push(e);
     }
 
-    // top five enhancer regions by rank score
-    let mut top: Vec<(u64, u64, f64, String, String, bool)> =
-        merged.iter().cloned().collect();
-    top.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
-    top.truncate(5);
+    // selection: ALL intragenic enhancers (overlapping the gene body) plus the
+    // top five non-intragenic enhancers by rank score
+    let (mut intragenic, mut extragenic): (Vec<_>, Vec<_>) = merged
+        .into_iter()
+        .partition(|e| e.0 < g.end && e.1 > g.start);
+    extragenic.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+    extragenic.truncate(5);
+    let intragenic_total = intragenic.len();
+    let extragenic_total = extragenic.len();
+    let mut selected = intragenic;
+    selected.extend(extragenic);
 
-    // view window: gene +/- 10kb union the top enhancer extents (+2kb pad)
+    // view window: gene +/- 10kb union the selected enhancer extents (+2kb pad)
     let mut window_start = g.start.saturating_sub(10_000);
     let mut window_end = g.end + 10_000;
-    for e in &top {
+    for e in &selected {
         window_start = window_start.min(e.0.saturating_sub(2_000));
         window_end = window_end.max(e.1 + 2_000);
     }
@@ -384,20 +421,29 @@ pub async fn browser_gene(
         .map(|m| m.exons.clone())
         .unwrap_or_default();
 
-    top.sort_by_key(|e| e.0); // genomic order for labeling
-    let enhancers: Vec<Value> = top
+    selected.sort_by_key(|e| e.0); // genomic order for labeling
+    let mut intra_n = 0usize;
+    let mut extra_n = 0usize;
+    let enhancers: Vec<Value> = selected
         .iter()
-        .enumerate()
-        .map(|(i, e)| {
+        .map(|e| {
+            let intragenic = e.0 < g.end && e.1 > g.start;
+            let (label, tag) = if intragenic {
+                intra_n += 1;
+                (format!("intragenic enhancer (H3K27ac) #{}", intra_n), format!("I{}", intra_n))
+            } else {
+                extra_n += 1;
+                (format!("active enhancer (H3K27ac) #{}", extra_n), format!("E{}", extra_n))
+            };
             json!({
                 "chrom": g.chrom, "start": e.0, "end": e.1,
-                "label": format!("active enhancer (H3K27ac) #{}", i + 1),
-                "score": e.2, "track": e.3, "condition": e.4,
+                "label": label, "tag": tag,
+                "intragenic": intragenic,
+                "score": e.2, "track": e.3, "conditions": e.4,
                 "rank_basis": if e.5 { "MACS2 peak score" } else { "peak length (scoreless Yu 2013 regions)" },
             })
         })
         .collect();
-    let enhancers_total = merged.len();
 
     let signal_tracks: Vec<Value> = browser_manifest()
         .get("signal_tracks")
@@ -411,6 +457,9 @@ pub async fn browser_gene(
         })
         .collect();
 
+    let aggregated = aggregated_conditions.len() > 1
+        || aggregated_conditions.iter().any(|c| c == "MO_gained" || c == "consensus");
+
     Ok(Json(json!({
         "gene": {
             "gene_id": g.gene_id, "name": g.name, "chrom": g.chrom,
@@ -421,9 +470,19 @@ pub async fn browser_gene(
         "exons": exon_list,
         "promoters": promoters,
         "enhancers": enhancers,
-        "enhancers_total": enhancers_total,
+        "intragenic_total": intragenic_total,
+        "extragenic_selected": extragenic_total,
+        "aggregation": {
+            "aggregated": aggregated,
+            "conditions": aggregated_conditions,
+            "note": if aggregated {
+                "enhancer calls aggregate the H3K27ac peak sets listed above; merged regions carry every contributing condition"
+            } else {
+                "single H3K27ac peak set; no aggregation"
+            },
+        },
         "tracks": signal_tracks,
-        "method": "enhancers = MACS2-called H3K27ac peaks of the selected cell type within 50kb of the gene, promoter-overlapping regions excluded, overlapping calls merged across conditions, top 5 by peak score (region length for scoreless Yu 2013 data); view spans the gene +/-10kb union the top enhancers",
+        "method": "enhancers = MACS2-called H3K27ac peaks of the selected cell type within 50kb of the gene, promoter-overlapping regions excluded, overlapping calls merged across conditions; ALL intragenic enhancers are shown plus the top 5 extragenic by peak score (region length for scoreless Yu 2013 data); the view spans the gene +/-10kb union the selected enhancers",
     })))
 }
 

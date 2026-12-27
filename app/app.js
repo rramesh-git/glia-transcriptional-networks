@@ -162,7 +162,7 @@ function renderBrowser() {
       promoterByKey.get(k).support.push(p.track);
     }
   });
-  (d.enhancers || []).forEach((e, i) => bands.push({ ...e, kind: "enhancer", tag: "E" + (i + 1), color: muted }));
+  (d.enhancers || []).forEach((e) => bands.push({ ...e, kind: "enhancer", tag: e.tag || "E", color: muted }));
   bands.forEach((b) => {
     const bx0 = Math.max(x(b.start), 0);
     const bx1 = Math.min(x(b.end), W);
@@ -304,13 +304,19 @@ function renderBrowser() {
     ctx.textAlign = "left";
   });
 
-  // legend chips
-  $("#browser-legend").innerHTML = bands
-    .map((b) => {
-      const label = b.kind === "promoter" ? b.label : `${b.tag}: ${b.label}`;
-      return `<span class="chip" data-band="${b.kind === "promoter" ? "promoter" : b.tag}">${esc(label)}</span>`;
-    })
-    .join("");
+  // legend: aggregation disclosure first, then chips
+  const agg = d.aggregation || {};
+  const aggNote = agg.aggregated
+    ? `<span class="agg-note">H3K27ac peak sets aggregated: ${esc((agg.conditions || []).join(", "))}</span>`
+    : "";
+  $("#browser-legend").innerHTML =
+    aggNote +
+    bands
+      .map((b) => {
+        const label = b.kind === "promoter" ? b.label : `${b.tag}: ${b.label}`;
+        return `<span class="chip" data-band="${b.kind === "promoter" ? "promoter" : b.tag}">${esc(label)}</span>`;
+      })
+      .join("");
   BROWSER.bands = bands;
 }
 
@@ -327,11 +333,12 @@ function browserClick(ev) {
     return;
   }
   const tag = hit.kind === "promoter" ? "promoter" : hit.tag;
+  const conds = (hit.conditions || []).join(", ") || hit.condition || "";
   detail.innerHTML = `
     <div class="gene-head">
       <span class="sym">${esc(tag)}</span>
       <span class="coords">${esc(hit.chrom)}:${hit.start.toLocaleString()}-${hit.end.toLocaleString()}</span>
-      <span class="sub">${esc(hit.label)} · track ${esc(hit.track)} (${esc(hit.condition || "")})</span>
+      <span class="sub">${esc(hit.label)} · track ${esc(hit.track)}${conds ? " · conditions: " + esc(conds) : ""}</span>
     </div>
     <p class="sub">Motif enrichment, eQTL-linked enhancer evidence, and transcription-factor network
     analysis for this element arrive in the next build phase.</p>`;
