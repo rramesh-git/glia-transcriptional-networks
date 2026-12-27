@@ -83,6 +83,15 @@ table.data tr:hover td { background: var(--accent-soft); }
 #browser-canvas { width: 100%; height: auto; display: block; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; margin-top: 0.5rem; }
 .agg-note { display: inline-block; font-size: 0.78rem; color: var(--muted); margin-right: 0.8rem; }
 .agg-note.limit { color: var(--accent); }
+.motif-section { margin-top: 0.6rem; }
+.motif-title { font-size: 0.85rem; font-weight: 600; margin: 0.3rem 0; }
+.motif-row { display: flex; align-items: center; gap: 0.6rem; padding: 2px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.motif-tf { font-weight: 600; min-width: 90px; font-size: 0.82rem; }
+.motif-z { color: var(--muted); font-size: 0.78rem; min-width: 52px; }
+.motif-pos { color: var(--muted); font-size: 0.72rem; min-width: 48px; }
+.motif-logo { background: var(--panel); border: 1px solid var(--border); border-radius: 2px; }
+.sub-title { margin-top: 0.7rem; opacity: 0.85; }
+.tf-network { margin: 0.4rem 0; color: var(--text); max-width: 640px; }
 .browser-detail { border: 1px solid var(--border); border-radius: 8px; padding: 0.8rem 1rem; margin-top: 0.8rem; min-height: 2.2rem; background: var(--panel); }
 .gene-head { display: flex; gap: 1rem; flex-wrap: wrap; align-items: baseline; margin-bottom: 0.4rem; }
 .gene-head .sym { font-size: 1.3rem; font-weight: 650; }

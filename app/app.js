@@ -393,8 +393,210 @@ function browserClick(ev) {
       <span class="coords">${esc(hit.chrom)}:${hit.start.toLocaleString()}-${hit.end.toLocaleString()}</span>
       <span class="sub">${esc(hit.label)} · track ${esc(hit.track)}${conds ? " · conditions: " + esc(conds) : ""}</span>
     </div>
-    <p class="sub">Motif enrichment, eQTL-linked enhancer evidence, and transcription-factor network
-    analysis for this element arrive in the next build phase.</p>`;
+    <div class="motif-section" id="motif-section"><span class="sub">analyzing TF motifs…</span></div>`;
+  renderMotifSection(hit);
+}
+
+const BASE_COLORS = { A: "#7cb342", C: "#5c6bc0", G: "#ffca28", T: "#ef5350" };
+
+// ---------------- TF binding network panel (motifs + CNN + eQTL) ----------------
+
+const ORT_CDN = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+let CNN_READY = null;
+
+function loadCnn() {
+  if (!CNN_READY) {
+    CNN_READY = (async () => {
+      if (!window.ort) {
+        await new Promise((res, rej) => {
+          const s = document.createElement("script");
+          s.src = ORT_CDN + "ort.min.js";
+          s.onload = res;
+          s.onerror = () => rej(new Error("onnxruntime-web failed to load"));
+          document.head.appendChild(s);
+        });
+      }
+      window.ort.env.wasm.numThreads = 1;
+      window.ort.env.wasm.wasmPaths = ORT_CDN;
+      const [buf, meta] = await Promise.all([
+        fetch("tf_cnn.onnx").then((r) => {
+          if (!r.ok) throw new Error("model asset fetch failed");
+          return r.arrayBuffer();
+        }),
+        fetch("tf_cnn_meta.json").then((r) => {
+          if (!r.ok) throw new Error("model meta fetch failed");
+          return r.json();
+        }),
+      ]);
+      const session = await window.ort.InferenceSession.create(buf, { executionProviders: ["wasm"] });
+      return { session, tasks: meta.tasks, disclosure: meta.disclosure };
+    })().catch((e) => {
+      CNN_READY = null;
+      throw e;
+    });
+  }
+  return CNN_READY;
+}
+
+async function cnnScores(seq) {
+  const { session, tasks } = await loadCnn();
+  const W = 500;
+  const stride = 250;
+  const max = new Float32Array(tasks.length);
+  let nwin = 0;
+  for (let off = 0; off + W <= seq.length; off += stride) {
+    const data = new Float32Array(4 * W);
+    for (let i = 0; i < W; i++) {
+      const b = "ACGT".indexOf(seq[off + i]);
+      if (b >= 0) data[b * W + i] = 1;
+    }
+    const out = await session.run({ sequence: new window.ort.Tensor("float32", data, [1, 4, W]) });
+    const scores = out.tf_scores.data;
+    for (let t = 0; t < tasks.length; t++) {
+      if (scores[t] > max[t]) max[t] = scores[t];
+    }
+    nwin++;
+  }
+  if (nwin === 0 && seq.length > 0) {
+    // region shorter than one window: pad
+    const data = new Float32Array(4 * W);
+    for (let i = 0; i < Math.min(seq.length, W); i++) {
+      const b = "ACGT".indexOf(seq[i]);
+      if (b >= 0) data[b * W + i] = 1;
+    }
+    const out = await session.run({ sequence: new window.ort.Tensor("float32", data, [1, 4, W]) });
+    const scores = out.tf_scores.data;
+    for (let t = 0; t < tasks.length; t++) max[t] = scores[t];
+  }
+  return tasks.map((tf, i) => ({ tf, p: max[i] })).sort((a, b) => b.p - a.p);
+}
+
+async function fetchEqtl(hit) {
+  if (document.querySelector("#browser-organism").value !== "human") return null;
+  const ct = document.querySelector("#browser-celltype").value;
+  try {
+    return await jget(
+      `/api/browser/eqtl?chrom=${encodeURIComponent(hit.chrom)}&start=${hit.start}&end=${hit.end}` +
+        `&cell_type=${encodeURIComponent(ct)}`
+    );
+  } catch (e) {
+    return null;
+  }
+}
+
+function networkSvg(tag, nodes) {
+  const rowH = 30;
+  const H = Math.max(140, nodes.length * rowH + 24);
+  const W = 620;
+  const cy = H / 2;
+  let svg = `<svg class="tf-network" width="100%" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="predicted TF binding network">`;
+  svg += `<line x1="6" y1="${cy}" x2="150" y2="${cy}" stroke="currentColor" opacity="0.4"/>`;
+  svg += `<rect x="150" y="${cy - 16}" rx="7" width="64" height="32" fill="var(--accent)" opacity="0.9"/>`;
+  svg += `<text x="182" y="${cy + 5}" text-anchor="middle" font-size="13" font-weight="700" fill="white">${esc(tag)}</text>`;
+  nodes.forEach((n, i) => {
+    const y = 18 + i * rowH + rowH / 2;
+    const dual = n.p != null && n.z != null;
+    const strength = (n.p || 0) * 3 + (dual ? 1.6 : 0);
+    svg += `<line x1="214" y1="${cy}" x2="330" y2="${y}" stroke="currentColor" stroke-width="${Math.max(0.8, Math.min(4, strength))}" opacity="${dual ? 0.85 : 0.35}" ${dual ? "" : 'stroke-dasharray="4 3"'}/>`;
+    svg += `<text x="338" y="${y + 4}" font-size="12" font-weight="600" fill="currentColor">${esc(n.tf)}</text>`;
+    const bw = 60;
+    const bx = 338 + 150;
+    if (n.p != null) {
+      svg += `<rect x="${bx}" y="${y - 7}" width="${bw}" height="8" rx="3" fill="var(--border)"/>`;
+      svg += `<rect x="${bx}" y="${y - 7}" width="${Math.max(2, n.p * bw)}" height="8" rx="3" fill="var(--accent)"/>`;
+      svg += `<text x="${bx + bw + 6}" y="${y + 4}" font-size="10" fill="currentColor" opacity="0.7">${n.p.toFixed(2)}</text>`;
+    } else {
+      svg += `<text x="${bx + 6}" y="${y + 4}" font-size="10" fill="currentColor" opacity="0.7">motif only · z ${n.z.toFixed(1)}</text>`;
+    }
+  });
+  return svg + "</svg>";
+}
+
+function motifLogoSvg(freqs, width) {
+  const h = 26;
+  const colW = 8;
+  const w = Math.min(freqs.length, 14) * colW;
+  let svg = `<svg class="motif-logo" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg">`;
+  freqs.slice(0, 14).forEach((col, i) => {
+    const order = [3, 2, 1, 0]; // T, G, C, A top to bottom (ICR-style stacking)
+    let y = h;
+    order.forEach((b) => {
+      const fh = col[b] * h;
+      if (fh > 0.4) {
+        svg += `<rect x="${i * colW + 0.5}" y="${(y - fh).toFixed(1)}" width="${colW - 1}" height="${fh.toFixed(1)}" fill="${BASE_COLORS["ACGT"[b]]}" opacity="0.85"/>`;
+      }
+      y -= fh;
+    });
+  });
+  return svg + "</svg>";
+}
+
+async function renderMotifSection(hit) {
+  const box = document.getElementById("motif-section");
+  if (!box) return;
+  const organism = document.querySelector("#browser-organism").value;
+  const tag = hit.kind === "promoter" ? "promoter" : hit.tag;
+
+  const motifs = await jget(
+    `/api/browser/motifs?organism=${encodeURIComponent(organism)}` +
+      `&chrom=${encodeURIComponent(hit.chrom)}&start=${hit.start}&end=${hit.end}`
+  ).catch(() => null);
+  const [cnn, eqtl] = await Promise.all([
+    motifs && motifs.sequence
+      ? cnnScores(motifs.sequence).catch(() => null)
+      : Promise.resolve(null),
+    fetchEqtl(hit),
+  ]);
+
+  if (!motifs) {
+    box.innerHTML = `<span class="sub">TF analysis unavailable (motif scan failed for this region)</span>`;
+    return;
+  }
+
+  const motifRows = (motifs.hits || []).slice(0, 8);
+  const cnnTop = cnn ? cnn.slice(0, 10) : null;
+
+  // union node list for the network diagram, ranked by combined evidence
+  const byTf = new Map();
+  const addNode = (tf, patch) => {
+    const n = byTf.get(tf) || { tf, p: null, z: null };
+    Object.assign(n, patch);
+    byTf.set(tf, n);
+  };
+  if (cnnTop) cnnTop.forEach((c) => addNode(c.tf, { p: c.p }));
+  motifRows.forEach((h) => addNode(h.tf, { z: h.z }));
+  let nodes = Array.from(byTf.values()).sort((a, b) => {
+    const sa = (a.p || 0) + (a.z ? Math.min(a.z, 10) / 20 : 0);
+    const sb = (b.p || 0) + (b.z ? Math.min(b.z, 10) / 20 : 0);
+    return sb - sa;
+  });
+  nodes = nodes.slice(0, 10);
+
+  const eqtlIn = eqtl && eqtl.pairs ? eqtl.pairs.filter((p) => p.pos >= hit.start && p.pos <= hit.end) : [];
+
+  box.innerHTML = `
+    <div class="motif-title">Predicted TF binding network</div>
+    ${cnnTop ? networkSvg(tag, nodes) : `<span class="sub">neural network unavailable in this session; showing motif hits only</span>`}
+    <div class="motif-title sub-title">Neural network predictions (ENCODE-trained CNN, runs in your browser)</div>
+    ${cnnTop ? cnnTop.slice(0, 8).map((c) => `
+      <div class="motif-row"><span class="motif-tf">${esc(c.tf)}</span>
+        <span class="motif-z">p ${c.p.toFixed(2)}</span></div>`).join("") : `<span class="sub">n/a</span>`}
+    <div class="motif-title sub-title">JASPAR motif hits (z vs length- and GC-matched random background)</div>
+    ${motifRows.map((h) => `
+      <div class="motif-row">
+        <span class="motif-tf">${esc(h.tf)}</span>
+        <span class="motif-z">z ${h.z.toFixed(1)}</span>
+        <span class="motif-pos">${h.strand}${h.pos}</span>
+        ${motifLogoSvg(h.freqs, h.width)}
+      </div>`).join("")}
+    ${organism === "human" ? `
+    <div class="motif-title sub-title">eQTL variants overlapping this element (GTEx ${esc(eqtl ? eqtl.tissue : "")})</div>
+    ${eqtlIn.length ? eqtlIn.slice(0, 8).map((p) => `
+      <div class="motif-row"><span class="motif-tf">${esc(p.snp_id || p.variant_id)}</span>
+        <span class="motif-z">p ${Number(p.p).toExponential(1)}</span>
+        <span class="motif-pos">→ ${esc(p.gene || p.gencode_id)}</span></div>`).join("")
+      : `<span class="sub">none in this element${eqtl ? ` (${eqtl.n_pairs} pairs in the queried window)` : " (GTEx unavailable)"}</span>`}` : ""}
+    <span class="sub">CNN: 90-task sequence model trained on ENCODE ChIP-seq peaks (hg38); predicts binding propensity, not cell-type-specific occupancy; rat regions are scored by the same model as a motif-level approximation. Motifs: JASPAR 2024 CORE, 879 PWMs, both strands. eQTL: GTEx v8, queried live. Combined evidence = CNN probability + motif z; dashed edges have one evidence stream only. Sequence length ${motifs.length}bp.</span>`;
 }
 
 // ---------------------------------------------------------------- gene

@@ -20,6 +20,8 @@ use tower_http::cors::CorsLayer;
 use trackengine::bed::{read_bed, BedRecord};
 
 mod browser;
+mod eqtl;
+mod motifs;
 
 type Cache<T> = Mutex<HashMap<String, Arc<T>>>;
 type Shared<T> = Arc<Cache<T>>;
@@ -667,6 +669,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/healthz", get(healthz))
         .route("/api/tracks", get(api_tracks))
         .route("/api/gene", get(api_gene))
+        .route("/api/browser/motifs", get(motifs::browser_motifs))
+        .route("/api/browser/eqtl", get(eqtl::browser_eqtl))
         .route("/api/peaks", get(api_peaks))
         .route("/api/peaks/bed", get(api_peaks_bed))
         .route("/api/contrast", get(api_contrast))
