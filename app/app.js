@@ -142,9 +142,19 @@ function renderBrowser() {
 
   ctx.clearRect(0, 0, W, height);
 
-  // annotation bands: promoters and enhancers
+  // annotation bands: promoters (merged when multiple tracks support one TSS) and enhancers
   const bands = [];
-  (d.promoters || []).forEach((p) => bands.push({ ...p, kind: "promoter", color: accent }));
+  const promoterByKey = new Map();
+  (d.promoters || []).forEach((p) => {
+    const k = `${p.start}:${p.end}`;
+    if (!promoterByKey.has(k)) {
+      const band = { ...p, kind: "promoter", color: accent, support: [p.track] };
+      promoterByKey.set(k, band);
+      bands.push(band);
+    } else {
+      promoterByKey.get(k).support.push(p.track);
+    }
+  });
   (d.enhancers || []).forEach((e, i) => bands.push({ ...e, kind: "enhancer", tag: "E" + (i + 1), color: muted }));
   bands.forEach((b) => {
     const bx0 = Math.max(x(b.start), 0);
@@ -222,11 +232,17 @@ function renderBrowser() {
     ctx.fillText(Math.round(pos / 1000) + " kb", Math.min(Math.max(bx - 18, 2), W - 44), height - 3);
   });
 
-  // band labels (last, so they sit on top)
+  // band labels (last, so they sit on top), with per-row collision guard
   ctx.font = "600 10px system-ui, sans-serif";
+  const lastXByRow = [-999, -999, -999];
   bands.slice(0, 12).forEach((b, i) => {
     const bx = (Math.max(x(b.start), 0) + Math.min(x(b.end), W)) / 2;
-    const y = 8 + (i % 3) * 12;
+    const row = i % 3;
+    const y = 8 + row * 12;
+    if (bx - lastXByRow[row] < 34) {
+      return; // label would collide on this row; the legend still lists it
+    }
+    lastXByRow[row] = bx;
     ctx.fillStyle = b.color;
     ctx.textAlign = "center";
     ctx.fillText(b.kind === "promoter" ? "promoter" : b.tag, bx, y);
