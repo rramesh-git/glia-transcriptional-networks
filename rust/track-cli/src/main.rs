@@ -5,7 +5,7 @@ use clap::{Parser, Subcommand};
 use trackengine::{bed, chain, overlap, quant};
 
 #[derive(Parser)]
-#[command(name = "track-cli", version, about = "Histone Modification Explorer track engine")]
+#[command(name = "track-cli", version, about = "Glia Transcriptional Networks track engine")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,

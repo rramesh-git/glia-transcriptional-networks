@@ -1,5 +1,5 @@
 # ============================================================================
-# Histone Modification Explorer - master configuration
+# Glia Transcriptional Networks - master configuration
 # ----------------------------------------------------------------------------
 # Every scope parameter of the project lives in this file: datasets, marks,
 # genome builds, contrasts, conservation analysis, app views. Changing any of
@@ -14,7 +14,7 @@
 # ============================================================================
 
 project:
-  name: histone-modification-explorer
+  name: glia-transcriptional-networks
   tagline: >-
     Cross-species histone modification landscapes of myelinating glia:
     Schwann cells and oligodendrocytes, rat and human.

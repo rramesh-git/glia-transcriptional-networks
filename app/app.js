@@ -1,4 +1,4 @@
-/* Histone Modification Explorer front end. No framework: plain JS + Plotly.
+/* Glia Transcriptional Networks front end. No framework: plain JS + Plotly.
    Live data comes from the Rust API; every view degrades to a message when
    the API is unreachable. */
 

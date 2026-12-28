@@ -1,4 +1,4 @@
-//! track-server: the live query API for the Histone Modification Explorer.
+//! track-server: the live query API for the Glia Transcriptional Networks.
 //!
 //! Serves the analysis artifacts under derived/ (and the ortholog table under
 //! data/raw/ref/) with no database dependency: tracks, gene views, peak

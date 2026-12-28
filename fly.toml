@@ -1,4 +1,4 @@
-# Fly.io configuration for the Histone Modification Explorer API.
+# Fly.io configuration for the Glia Transcriptional Networks API.
 # Create the app first (unique name): fly apps create raghu-histone-explorer
 app = "raghu-histone-explorer"
 primary_region = "iad"

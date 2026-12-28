@@ -3,7 +3,7 @@ name = "trackengine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Interval, liftover, signal-quantification, and overlap engine for the Histone Modification Explorer"
+description = "Interval, liftover, signal-quantification, and overlap engine for the Glia Transcriptional Networks"
 
 [dependencies]
 anyhow = "1"

@@ -1,4 +1,4 @@
-# Histone Modification Explorer
+# Glia Transcriptional Networks
 
 Interactive, cross-species explorer for histone modification ChIP-seq in
 myelinating glia: Schwann cells and oligodendrocytes, rat and human, for the

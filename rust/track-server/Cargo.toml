@@ -3,7 +3,7 @@ name = "track-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Live query API for the Histone Modification Explorer"
+description = "Live query API for the Glia Transcriptional Networks"
 
 [[bin]]
 name = "track-server"
