@@ -115,7 +115,7 @@ async function zoomToBand(band) {
   const half = Math.max((band.end - band.start) * 3, 3000);
   const start = Math.max(Math.floor(center - half), 0);
   const end = Math.ceil(center + half);
-  BROWSER.zoom = { start, end, band: band.kind === "promoter" ? "promoter" : band.tag };
+  BROWSER.zoom = { start, end, band: band.tag };
   BROWSER.signals = await fetchSignalsForWindow(start, end);
   renderBrowser();
 }
