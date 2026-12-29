@@ -121,6 +121,7 @@ impl SeqStore {
 
     pub fn get(&self, chrom: &str, start: u64, end: u64) -> Option<String> {
         let ci = self.chroms.iter().position(|c| c == chrom)? as u32;
+        // exact-coordinate fast path
         let mut lo = 0usize;
         let mut hi = self.regions.len();
         while lo < hi {
@@ -132,17 +133,58 @@ impl SeqStore {
                 lo = mid + 1;
             }
         }
-        if lo >= self.regions.len() || self.regions[lo] != (ci, start, end) {
+        if lo < self.regions.len() && self.regions[lo] == (ci, start, end) {
+            return self.decode(lo, 0, (end - start) as usize);
+        }
+        // Containment fallback: the browser builds enhancer LOCI per gene
+        // view (the queried gene's search window, and that gene's
+        // promoter-overlapping peaks dropped before stitching), so a clicked
+        // locus is often a strict sub-span of a stored region. The packer
+        // stitches a peak superset with the same 1 kb gap (every view's peaks
+        // plus promoter overlaps), so every clickable span is contained in
+        // SOME stored region: decode the containing region and slice.
+        if self.regions.is_empty() {
             return None;
         }
-        let len = (end - start) as usize;
-        let off = self.offsets[lo] as usize;
+        let mut p = 0usize; // first region with (chrom, start) >= (ci, start)
+        let mut hi = self.regions.len();
+        while p < hi {
+            let mid = (p + hi) / 2;
+            let (mci, ms, _) = self.regions[mid];
+            if (mci, ms) >= (ci, start) {
+                hi = mid;
+            } else {
+                p = mid + 1;
+            }
+        }
+        let mut i = p.min(self.regions.len() - 1);
+        let mut steps = 0u32;
+        loop {
+            let (rci, rs, re) = self.regions[i];
+            if rci == ci && rs <= start && re >= end {
+                return self.decode(i, (start - rs) as usize, (end - start) as usize);
+            }
+            if i == 0 || steps >= 256 || rci < ci {
+                return None;
+            }
+            i -= 1;
+            steps += 1;
+        }
+    }
+
+    fn decode(&self, idx: usize, skip: usize, take: usize) -> Option<String> {
+        let (_, rs, re) = self.regions[idx];
+        let len = (re - rs) as usize;
+        if skip + take > len {
+            return None;
+        }
+        let off = self.offsets[idx] as usize;
         let nb = (len + 3) / 4;
         let nm = (len + 7) / 8;
         let packed = &self.blobs[off..off + nb];
         let mask = &self.blobs[off + nb..off + nb + nm];
-        let mut out = String::with_capacity(len);
-        for i in 0..len {
+        let mut out = String::with_capacity(take);
+        for i in skip..skip + take {
             if mask[i / 8] & (1 << (i % 8)) != 0 {
                 out.push('N');
             } else {
