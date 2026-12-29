@@ -152,4 +152,8 @@ reprocessing), a second human OL-lineage source with disease contrast
 
 ## License
 
-MIT. See LICENSE.
+PolyForm Noncommercial 1.0.0. See LICENSE. Versions of this repository
+offered under MIT remain licensed to their takers under MIT; from the
+license switch forward, use, distribution, and changes are permitted for any
+noncommercial purpose, and commercial use, selling, and sublicensing are not
+permitted.
